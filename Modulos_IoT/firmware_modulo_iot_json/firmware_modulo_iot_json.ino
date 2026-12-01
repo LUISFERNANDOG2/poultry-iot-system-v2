@@ -21,6 +21,7 @@
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <ESPmDNS.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
@@ -52,7 +53,20 @@ DHT dht(DHT_PIN, DHT22);
 Adafruit_CCS811 ccs;
 bool ccsReady = false;
 
+#ifdef MQTT_MDNS_HOST
+// El broker se localiza por mDNS (su IP cambia según la red), así que el
+// certificado se valida contra un nombre fijo y no contra la IP descubierta.
+class NamedTlsClient : public WiFiClientSecure {
+public:
+    using WiFiClientSecure::connect;
+    int connect(IPAddress ip, uint16_t port) override {
+        return WiFiClientSecure::connect(ip, port, MQTT_TLS_NAME, MQTT_CA_CERT, nullptr, nullptr);
+    }
+};
+NamedTlsClient tlsClient;
+#else
 WiFiClientSecure tlsClient;
+#endif
 PubSubClient mqtt(tlsClient);
 
 unsigned long lastTelemetry = 0;
@@ -129,7 +143,20 @@ static void ensureMqtt() {
     if (millis() - lastMqttAttempt < 5000UL) return;
     lastMqttAttempt = millis();
 
+#ifdef MQTT_MDNS_HOST
+    static bool mdnsStarted = false;
+    if (!mdnsStarted) mdnsStarted = MDNS.begin(clientId);
+    IPAddress brokerIp = MDNS.queryHost(MQTT_MDNS_HOST);
+    if (brokerIp == IPAddress()) {
+        Serial.printf("[MQTT] %s.local no responde por mDNS\n", MQTT_MDNS_HOST);
+        return;
+    }
+    mqtt.setServer(brokerIp, MQTT_PORT);
+    Serial.printf("[MQTT] Conectando a %s.local (%s):%d como %s... ", MQTT_MDNS_HOST,
+                  brokerIp.toString().c_str(), MQTT_PORT, clientId);
+#else
     Serial.printf("[MQTT] Conectando a %s:%d como %s... ", MQTT_HOST, MQTT_PORT, clientId);
+#endif
     bool ok = mqtt.connect(
         clientId,
         MQTT_USERNAME, MQTT_PASSWORD,

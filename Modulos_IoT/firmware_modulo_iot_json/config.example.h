@@ -16,6 +16,12 @@
 // (scripts/generate_mqtt_tls_certs.sh con MQTT_TLS_DNS / MQTT_TLS_IPS).
 #define MQTT_HOST     "10.42.0.1"   // IP del AP de Modulos_IoT/localap (NetworkManager "shared")
 #define MQTT_PORT     8883
+// Opcional: localizar el broker por mDNS (<nombre>.local) en vez de por IP,
+// útil cuando la red cambia (hotspot del celular, escuela). El certificado se
+// valida entonces contra MQTT_TLS_NAME, que debe estar en el SAN del broker
+// ("mqtt" lo incluye siempre scripts/generate_mqtt_tls_certs.sh).
+// #define MQTT_MDNS_HOST "workstation"
+// #define MQTT_TLS_NAME  "mqtt"
 // Usuario del archivo passwd de Mosquitto con permiso de escritura en sensor/+/...
 #define MQTT_USERNAME "CHANGE_ME_MQTT_USER"
 #define MQTT_PASSWORD "CHANGE_ME_MQTT_PASSWORD"

@@ -96,3 +96,4 @@ docs/evidence/*.patch
 
 # Configuración local del firmware (credenciales Wi-Fi/MQTT y CA)
 Modulos_IoT/**/config.h
+.firmware-backups/
