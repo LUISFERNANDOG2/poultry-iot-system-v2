@@ -300,3 +300,15 @@ h1, h2, h3, .h1, .h2, .h3,
 .form-range::-moz-range-track              { background-color: var(--c-line); }
 .form-range:focus::-webkit-slider-thumb { box-shadow: 0 0 0 0.2rem var(--bs-focus-ring-color); }
 
+/* ---------- Marca AviSmartFarm ----------
+   Los SVG se pintan con máscara para heredar el color del texto
+   (topbar clara/oscura, login sobre verde). */
+.brand-logo {
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: var(--brand-src) no-repeat left center / contain;
+          mask: var(--brand-src) no-repeat left center / contain;
+}
+.brand-logo--word { --brand-src: url("../img/avismartfarm-wordmark.svg"); aspect-ratio: 139.81 / 21.44; }
+.brand-logo--mark { --brand-src: url("../img/avismartfarm-mark.svg");     aspect-ratio: 21.02 / 21.44; }

@@ -4,7 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login - Sistema de Monitoreo Avícola</title>
+  <title>Iniciar sesión · AviSmartFarm</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
   <script>
     (function () {
       var pref = 'auto';
@@ -33,21 +34,18 @@
 
     .login-brand {
       display: flex;
+      flex-direction: column;
       align-items: center;
       gap: 10px;
       color: #fff;
-      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
-      font-weight: 600;
-      font-size: 1.35rem;
+      text-align: center;
+      padding: 0 16px;
     }
-    .login-brand-mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 9px;
-      background: rgba(255, 255, 255, 0.16);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+    .login-brand-word { height: 34px; max-width: 86vw; }
+    .login-brand-sub {
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
     }
 
     .card-custom {
@@ -116,9 +114,10 @@
 </head>
 
 <body>
-  <div class="login-brand" aria-hidden="true">
-    <span class="login-brand-mark"><i class="bi bi-thermometer-sun"></i></span>
-    <span data-i18n="app.title_short">Monitoreo avícola</span>
+  <div class="login-brand">
+    <h1 class="visually-hidden">AviSmartFarm</h1>
+    <span class="brand-logo brand-logo--word login-brand-word" aria-hidden="true"></span>
+    <span class="login-brand-sub" data-i18n="app.title">Sistema de Monitoreo de Granjas Avícolas</span>
   </div>
   <div class="card-custom">
     <div class="card-header-custom">
@@ -135,7 +134,6 @@
           <span data-i18n="login.title">Iniciar Sesión</span>
         {% endif %}
       </h4>
-      <small class="opacity-75" data-i18n="login.subtitle">Sistema de Monitoreo Avícola</small>
     </div>
     <div class="card-body p-4">
       {% if session_expired %}
