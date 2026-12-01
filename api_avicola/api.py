@@ -135,12 +135,37 @@ def parse_client_datetime(value):
 
 
 app = Flask(__name__)
-# Variables con umbral configurable. Las alertas se disparan cuando el valor
-# SUBE de medio < alto < grave; O2 y velocidad del aire no se incluyen porque
-# su riesgo es que BAJEN, y esa lógica todavía no existe.
+# Variables con umbral configurable. La velocidad del aire todavía no tiene
+# umbral (ver "Design decisions" en CLAUDE.md).
 ALLOWED_UMBRAL_VARIABLES = {
-    'temperatura', 'humedad', 'co', 'co2', 'amoniaco',
+    'temperatura', 'humedad', 'co', 'co2', 'amoniaco', 'oxigeno',
 }
+# Variables cuyo riesgo está en el valor BAJO (deficiencia de O2 por debajo
+# de 19.5 % vol.). Sus umbrales van en orden descendente (medio > alto > grave)
+# y alertan cuando la lectura cae a o por debajo de ellos; el resto alerta al
+# subir (medio < alto < grave).
+UMBRAL_LOWER_IS_WORSE = {'oxigeno'}
+
+DEFAULT_UMBRALES = [
+    {'variable': 'temperatura', 'valor_medio': 25.0, 'valor_alto': 30.0, 'valor_grave': 35.0},
+    {'variable': 'humedad', 'valor_medio': 60.0, 'valor_alto': 75.0, 'valor_grave': 85.0},
+    {'variable': 'amoniaco', 'valor_medio': 20.0, 'valor_alto': 30.0, 'valor_grave': 40.0},
+    {'variable': 'co2', 'valor_medio': 1000.0, 'valor_alto': 1500.0, 'valor_grave': 2000.0},
+    {'variable': 'co', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 30.0},
+    {'variable': 'oxigeno', 'valor_medio': 19.5, 'valor_alto': 19.0, 'valor_grave': 18.0},
+]
+
+
+def umbral_direction(variable):
+    """'baja' si el riesgo está en el valor bajo, 'sube' en otro caso."""
+    return 'baja' if variable in UMBRAL_LOWER_IS_WORSE else 'sube'
+
+
+def umbral_reached(variable, valor, limite):
+    """True si `valor` alcanzó el límite en la dirección de riesgo de la variable."""
+    if variable in UMBRAL_LOWER_IS_WORSE:
+        return valor <= limite
+    return valor >= limite
 ALLOWED_ALERT_STATES = {'active', 'acknowledged', 'resolved'}
 
 
@@ -1336,16 +1361,17 @@ def check_and_create_alerts():
             # Determine priority and create alert
             nombre_legible = nombres_variable.get(variable, variable.title())
 
-            if valor >= umbral.valor_grave:
+            verbo = 'bajó del' if variable in UMBRAL_LOWER_IS_WORSE else 'superó el'
+            if umbral_reached(variable, valor, umbral.valor_grave):
                 prioridad = 'critical'
                 mensaje = (
-                    f"{nombre_legible} en {modulo} superó el umbral CRÍTICO: "
+                    f"{nombre_legible} en {modulo} {verbo} umbral CRÍTICO: "
                     f"{valor:.2f} {unidad} (umbral {umbral.valor_grave:.2f} {unidad})"
                 )
-            elif valor >= umbral.valor_alto:
+            elif umbral_reached(variable, valor, umbral.valor_alto):
                 prioridad = 'warning'
                 mensaje = (
-                    f"{nombre_legible} en {modulo} superó el umbral ALTO: "
+                    f"{nombre_legible} en {modulo} {verbo} umbral ALTO: "
                     f"{valor:.2f} {unidad} (umbral {umbral.valor_alto:.2f} {unidad})"
                 )
             else:
@@ -2456,7 +2482,8 @@ def get_umbrales():
                 'variable': u.variable,
                 'valor_medio': u.valor_medio,
                 'valor_alto': u.valor_alto,
-                'valor_grave': u.valor_grave
+                'valor_grave': u.valor_grave,
+                'direccion': umbral_direction(u.variable),
             })
         return jsonify(result)
     except Exception as e:
@@ -2501,7 +2528,19 @@ def update_umbrales():
                     'error': f"Variable de umbral no permitida. Valores permitidos: {', '.join(sorted(ALLOWED_UMBRAL_VARIABLES))}"
                 }), 400
 
-            if not (valor_medio < valor_alto < valor_grave):
+            if not all(map(math.isfinite, (valor_medio, valor_alto, valor_grave))):
+                return jsonify({'error': 'Los umbrales deben ser números finitos.'}), 400
+
+            if variable in UMBRAL_LOWER_IS_WORSE:
+                if not (valor_medio > valor_alto > valor_grave):
+                    return jsonify({
+                        'error': (
+                            f"Umbrales inválidos para '{variable}' (el riesgo es que baje): "
+                            f"debe cumplirse medio ({valor_medio}) > "
+                            f"alto ({valor_alto}) > grave ({valor_grave})"
+                        )
+                    }), 400
+            elif not (valor_medio < valor_alto < valor_grave):
                 return jsonify({
                     'error': (
                         f"Umbrales inválidos para '{variable}': "
@@ -2597,13 +2636,7 @@ def init_umbrales():
                 'action': 'none'
             }), 200
 
-        default_umbrales = [
-            {'variable': 'temperatura', 'valor_medio': 25.0, 'valor_alto': 30.0, 'valor_grave': 35.0},
-            {'variable': 'humedad', 'valor_medio': 60.0, 'valor_alto': 75.0, 'valor_grave': 85.0},
-            {'variable': 'amoniaco', 'valor_medio': 20.0, 'valor_alto': 30.0, 'valor_grave': 40.0},
-            {'variable': 'co2', 'valor_medio': 1000.0, 'valor_alto': 1500.0, 'valor_grave': 2000.0},
-            {'variable': 'co', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 30.0},
-        ]
+        default_umbrales = DEFAULT_UMBRALES
 
         for item in default_umbrales:
             db.session.add(Umbral(

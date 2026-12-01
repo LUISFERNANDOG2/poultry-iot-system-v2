@@ -113,5 +113,9 @@ database (a past migration passed with mocks and failed in production).
   until the farm confirms which index or table it uses.
 - Air velocity is behind a dashboard toggle because not every node has an
   anemometer.
+- Oxygen is the one variable whose risk is LOW (`UMBRAL_LOWER_IS_WORSE` in the
+  API): its thresholds descend (medio > alto > grave, defaults 19.5/19/18 %
+  vol.) and alert at or below them. `GET /api/umbrales` returns `direccion`
+  (`sube`/`baja`); every UI that evaluates thresholds must honour it.
 - The dashboard shows gas values in ppm as stored; there is no client-side
   sensor calibration in the live cards.
