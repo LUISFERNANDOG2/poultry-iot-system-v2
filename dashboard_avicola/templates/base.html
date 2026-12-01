@@ -224,9 +224,20 @@
               data-i18n-title="theme.toggle" title="Tema" aria-label="Tema">
         <i class="bi bi-circle-half" id="themeToggleIcon"></i>
       </button>
-      <a href="/alerts" class="topbar-action-btn alerts" title="Alertas" aria-label="Alertas">
-        <i class="bi bi-bell"></i>
-      </a>
+      <div class="dropdown" id="bellDropdown">
+        <button class="topbar-action-btn alerts" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                data-i18n-aria-label="bell.label" aria-label="Alertas activas">
+          <i class="bi bi-bell"></i>
+          <span class="bell-badge" id="bellBadge" hidden></span>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end bell-menu">
+          <div class="bell-menu-header">
+            <span data-i18n="bell.title">Alertas activas</span>
+            <a href="/alerts" data-i18n="bell.see_all">Ver todas</a>
+          </div>
+          <div id="bellList" class="bell-list"></div>
+        </div>
+      </div>
       <div class="dropdown">
         <button class="account-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false"
                 data-i18n-aria-label="account.menu" aria-label="Cuenta">
@@ -472,6 +483,72 @@
       localStorage.setItem('currentUser', JSON.stringify(currentUser));
       renderProfileUI(currentUser);
     };
+
+    // ---------- Campana: alertas activas ----------
+    // Contador en la barra (se refresca cada minuto) y, al abrir, las cinco
+    // más recientes. 'warning' en la API es el umbral alto = peligro.
+    const BELL_META = {
+      critical: { icon: 'bi-exclamation-octagon', cls: 'is-crit' },
+      warning:  { icon: 'bi-exclamation-triangle', cls: 'is-serious' },
+    };
+    async function refreshBell() {
+      const badge = document.getElementById('bellBadge');
+      if (!badge) return;
+      try {
+        const res = await fetch('/api/alerts/stats');
+        if (!res.ok) return;
+        const s = await res.json();
+        const total = (s.critical || 0) + (s.warning || 0);
+        badge.hidden = total === 0;
+        badge.textContent = total > 99 ? '99+' : String(total);
+        badge.classList.toggle('is-crit', (s.critical || 0) > 0);
+        const label = total ? `${t('bell.label')}: ${total}` : t('bell.label');
+        badge.parentElement.setAttribute('aria-label', label);
+      } catch (e) { /* sin red: se reintenta en el siguiente ciclo */ }
+    }
+    async function loadBellList() {
+      const list = document.getElementById('bellList');
+      if (!list) return;
+      try {
+        const res = await fetch('/api/alerts?status=active&limit=5');
+        if (!res.ok) throw new Error(res.status);
+        const alerts = await res.json();
+        if (!alerts.length) {
+          list.innerHTML = emptyStateHtml('bi-check2-circle', t('bell.empty_title'), t('bell.empty_detail'));
+          return;
+        }
+        list.replaceChildren(...alerts.map(a => {
+          const meta = BELL_META[a.prioridad] || BELL_META.warning;
+          const item = document.createElement('a');
+          item.href = '/alerts';
+          item.className = `bell-item ${meta.cls}`;
+          const icon = document.createElement('span');
+          icon.className = 'bell-item-icon';
+          icon.innerHTML = `<i class="bi ${meta.icon}" aria-hidden="true"></i>`;
+          const body = document.createElement('span');
+          body.className = 'bell-item-body';
+          const msg = document.createElement('span');
+          msg.className = 'bell-item-msg';
+          msg.textContent = a.mensaje;
+          const when = document.createElement('span');
+          when.className = 'bell-item-meta';
+          when.textContent = `${a.modulo || ''} · ${formatRelative(a.timestamp)}`;
+          body.append(msg, when);
+          item.append(icon, body);
+          return item;
+        }));
+      } catch (e) {
+        list.innerHTML = emptyStateHtml('bi-exclamation-circle', t('bell.error_title'), t('bell.error_detail'));
+      }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      const dd = document.getElementById('bellDropdown');
+      if (!dd) return;
+      dd.addEventListener('show.bs.dropdown', loadBellList);
+      refreshBell();
+      setInterval(refreshBell, 60000);
+    });
+    window.refreshBell = refreshBell;
 
     // Compatibilidad: el perfil ya no es un modal, es la página "Mi cuenta".
     function openProfileSettings() {

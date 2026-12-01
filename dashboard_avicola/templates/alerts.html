@@ -190,6 +190,7 @@
   }
 
   async function loadStats() {
+    if (window.refreshBell) window.refreshBell();   // la campana usa el mismo conteo
     try {
       const response = await fetch(`${API_BASE}/api/alerts/stats`);
       if (!response.ok) {
