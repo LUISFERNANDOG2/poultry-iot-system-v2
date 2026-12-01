@@ -2,6 +2,7 @@ from flask import (
     Flask,
     abort,
     flash,
+    has_request_context,
     jsonify,
     redirect,
     Response,
@@ -19,6 +20,7 @@ import base64
 from functools import wraps
 from io import BytesIO
 import os
+import time
 import requests
 import json
 import qrcode
@@ -313,6 +315,11 @@ def serialize_dashboard_user(user):
         ),
         'permissions': permissions_for_role(role),
         'session_expires_minutes': dashboard_session_expires_minutes,
+        'session_expires_at': (
+            (session["login_at"] + dashboard_session_expires_minutes * 60) * 1000
+            if has_request_context() and session.get("login_at")
+            else None
+        ),
     }
 
 
@@ -411,6 +418,19 @@ def forbidden_page(_error):
         'error_403.html',
         user_data=user_data,
     ), 403
+
+
+@app.errorhandler(404)
+def not_found_page(_error):
+    if is_dashboard_api_request():
+        return jsonify({'error': 'Recurso no encontrado.'}), 404
+    # Sin sesión no se muestra el menú ni se confirma qué rutas existen.
+    if not current_user.is_authenticated:
+        return redirect(url_for('login'))
+    return render_template(
+        'error_404.html',
+        user_data=serialize_dashboard_user(current_user),
+    ), 404
 
 
 @app.before_request
@@ -625,6 +645,9 @@ def complete_dashboard_login(response_data):
 
     session.clear()
     session.permanent = True
+    # Inicio de la sesión: el límite es absoluto (SESSION_REFRESH_EACH_REQUEST
+    # = False), así el navegador puede avisar antes de que expire.
+    session["login_at"] = int(time.time())
     login_user(user, remember=False, fresh=True)
 
     if user.normalized_role() == "admin":

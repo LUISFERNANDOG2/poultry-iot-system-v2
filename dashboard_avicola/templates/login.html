@@ -102,7 +102,11 @@
 
     .mfa-manual-key {
       overflow-wrap: anywhere;
-      letter-spacing: 0;
+      letter-spacing: 0.06em;
+      color: var(--c-ink);
+      background: var(--c-surface-2);
+      border-color: var(--c-line) !important;
+      font-size: 0.9rem;
     }
 
     .mfa-code-input {
@@ -188,7 +192,7 @@
             <label class="form-label" data-i18n="login.mfa_manual_key">
               Clave de configuración manual
             </label>
-            <code class="mfa-manual-key d-block border rounded p-2 bg-light">
+            <code class="mfa-manual-key d-block border rounded p-2">
               {{ mfa_manual_entry_key }}
             </code>
           </div>

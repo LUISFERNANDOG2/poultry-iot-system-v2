@@ -23,6 +23,8 @@
       'errors.forbidden': 'Permisos insuficientes para realizar esta acción.',
       'errors.forbidden_title': 'Acceso restringido',
       'errors.forbidden_detail': 'Tu rol no tiene permiso para realizar esta acción o abrir esta vista.',
+      'errors.not_found_title': 'Esta página no existe',
+      'errors.not_found_detail': 'Puede que el enlace esté mal escrito o que la página se haya movido.',
       'errors.back_dashboard': 'Volver al dashboard',
 
       // Perfil
@@ -118,6 +120,9 @@
       'report.error': "No se pudo generar el reporte.",
       'report.empty_title': "Sin lecturas en este periodo",
       'report.empty_detail': "Elige otro módulo o un periodo más largo.",
+      'session.ending': 'Tu sesión termina en',
+      'session.ending_detail': 'Por seguridad dura un tiempo fijo. Guarda lo que estés haciendo.',
+      'session.sign_in_again': 'Iniciar sesión de nuevo',
       'bell.label': 'Alertas activas',
       'bell.title': 'Alertas activas',
       'bell.see_all': 'Ver todas',
@@ -591,6 +596,8 @@
       'errors.forbidden': 'You do not have permission to perform this action.',
       'errors.forbidden_title': 'Restricted access',
       'errors.forbidden_detail': 'Your role cannot perform this action or open this view.',
+      'errors.not_found_title': 'This page does not exist',
+      'errors.not_found_detail': 'The link may be mistyped, or the page may have moved.',
       'errors.back_dashboard': 'Back to dashboard',
 
       // Profile
@@ -686,6 +693,9 @@
       'report.error': "The report could not be generated.",
       'report.empty_title': "No readings in this period",
       'report.empty_detail': "Choose another module or a longer period.",
+      'session.ending': 'Your session ends in',
+      'session.ending_detail': 'For security it lasts a fixed time. Save what you are doing.',
+      'session.sign_in_again': 'Sign in again',
       'bell.label': 'Active alerts',
       'bell.title': 'Active alerts',
       'bell.see_all': 'See all',

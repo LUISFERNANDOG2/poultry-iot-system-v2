@@ -151,3 +151,5 @@ database (a past migration passed with mocks and failed in production).
 - `/report` prints to PDF from the browser; its min/avg/max and time per
   threshold level come from `GET /api/report/summary`, computed in SQL over
   every reading (the history endpoint is down-sampled and only feeds charts).
+- The dashboard session has an absolute lifetime (no refresh on use); the
+  page warns 5 min before it ends.

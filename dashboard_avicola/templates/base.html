@@ -485,6 +485,59 @@
       renderProfileUI(currentUser);
     };
 
+    // ---------- Aviso de fin de sesión ----------
+    // La sesión dura un tiempo fijo desde el inicio (no se alarga con el
+    // uso). 5 min antes se avisa con cuenta regresiva; al vencer se va al
+    // login en lugar de fallar en la siguiente acción.
+    (function sessionExpiryWarning() {
+      const expiresAt = serverUser && serverUser.session_expires_at;
+      if (!expiresAt) return;
+      const WARN_MS = 5 * 60 * 1000;
+      let box = null, timer = null;
+      function expire() {
+        clearDashboardIdentity();
+        window.location.replace('/login?reason=session-expired');
+      }
+      function tick() {
+        const left = expiresAt - Date.now();
+        if (left <= 0) { expire(); return; }
+        const m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
+        box.querySelector('[data-countdown]').textContent = `${m}:${String(s).padStart(2, '0')}`;
+      }
+      function show() {
+        if (box) return;
+        box = document.createElement('div');
+        box.className = 'session-toast';
+        box.setAttribute('role', 'status');
+        box.innerHTML = `<i class="bi bi-clock-history" aria-hidden="true"></i>
+          <div class="session-toast-body">
+            <strong></strong>
+            <span class="session-toast-detail"></span>
+          </div>
+          <a class="btn btn-sm btn-primary" href="/login"></a>
+          <button type="button" class="btn-close" aria-label=""></button>`;
+        const render = () => {
+          box.querySelector('strong').innerHTML = `${t('session.ending')} <span data-countdown></span>`;
+          box.querySelector('.session-toast-detail').textContent = t('session.ending_detail');
+          box.querySelector('a').textContent = t('session.sign_in_again');
+          box.querySelector('.btn-close').setAttribute('aria-label', t('account.close'));
+          tick();
+        };
+        render();
+        document.addEventListener('langchange', render);
+        box.querySelector('.btn-close').addEventListener('click', () => { box.hidden = true; });
+        box.querySelector('a').addEventListener('click', e => {
+          e.preventDefault();
+          document.querySelector('form[action="/logout"]')?.submit();
+        });
+        document.body.appendChild(box);
+        timer = setInterval(tick, 1000);
+      }
+      const untilWarn = expiresAt - WARN_MS - Date.now();
+      if (untilWarn <= 0) show(); else setTimeout(show, untilWarn);
+      setTimeout(expire, Math.max(0, expiresAt - Date.now()) + 1000);
+    })();
+
     // ---------- Campana: alertas activas ----------
     // Contador en la barra (se refresca cada minuto) y, al abrir, las cinco
     // más recientes. 'warning' en la API es el umbral alto = peligro.

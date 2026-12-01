@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Página no encontrada{% endblock %}
+
+{% block content %}
+<div class="error-page">
+  <div class="error-page-icon" aria-hidden="true"><i class="bi bi-signpost-split"></i></div>
+  <p class="error-page-code">404</p>
+  <h3 class="error-page-title" data-i18n="errors.not_found_title">Esta página no existe</h3>
+  <p class="error-page-detail" data-i18n="errors.not_found_detail">Puede que el enlace esté mal escrito o que la página se haya movido.</p>
+  <a href="/dashboard" class="btn btn-primary">
+    <i class="bi bi-arrow-left me-1"></i><span data-i18n="errors.back_dashboard">Volver al dashboard</span>
+  </a>
+</div>
+{% endblock %}
