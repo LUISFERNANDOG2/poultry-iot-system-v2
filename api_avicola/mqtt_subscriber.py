@@ -35,6 +35,15 @@ TELEMETRY_BACKOFF_FACTOR = float(os.getenv('TELEMETRY_BACKOFF_FACTOR', '1.5'))
 telemetry_queue = Queue(maxsize=TELEMETRY_QUEUE_MAXSIZE)
 _worker_stop_event = threading.Event()
 
+# Salud de los nodos (status LWT y heartbeat) -> POST /api/modulos/<M>/salud.
+# Cola aparte y pequeña: si la API no responde se descarta lo más viejo; la
+# telemetría nunca espera por esto.
+NODE_HEALTH_API_URL = os.getenv(
+    'NODE_HEALTH_API_URL',
+    API_URL.rsplit('/lecturas', 1)[0] + '/api/modulos/{module}/salud',
+)
+node_health_queue = Queue(maxsize=200)
+
 
 class UTCLogFormatter(logging.Formatter):
     """Formatear logs del subscriber en UTC para correlacionarlos con Docker."""
@@ -406,6 +415,46 @@ def _send_telemetry_with_retry(item):
     return False
 
 
+def enqueue_node_health(module_id, payload):
+    try:
+        node_health_queue.put_nowait((module_id, payload))
+    except Full:
+        logger.warning(
+            "event=node_health_queue_full module=%s action=dropped",
+            safe_log_value(module_id, limit=32),
+        )
+
+
+def node_health_worker():
+    """Reenvía a la API la salud de cada nodo; un intento por mensaje."""
+    while not _worker_stop_event.is_set():
+        try:
+            module_id, payload = node_health_queue.get(timeout=1.0)
+        except Exception:
+            continue
+        try:
+            response = requests.post(
+                NODE_HEALTH_API_URL.format(module=module_id),
+                json=payload,
+                headers=build_api_headers(),
+                timeout=5,
+            )
+            if response.status_code != 200:
+                logger.warning(
+                    "event=node_health_forward_failed module=%s http_status=%s",
+                    safe_log_value(module_id, limit=32),
+                    response.status_code,
+                )
+        except requests.RequestException as exc:
+            logger.warning(
+                "event=node_health_forward_failed module=%s error=%s",
+                safe_log_value(module_id, limit=32),
+                safe_log_value(type(exc).__name__, limit=64),
+            )
+        finally:
+            node_health_queue.task_done()
+
+
 def telemetry_queue_worker():
     """Hilo en background consumidor de la cola de telemetria."""
     logger.info("event=telemetry_worker_started")
@@ -474,6 +523,7 @@ def handle_node_status(topic, payload_text, retained):
         safe_log_value(status, limit=16),
         int(bool(retained)),
     )
+    enqueue_node_health(module_id, {"status": status})
 
 
 def handle_node_heartbeat(topic, payload_text):
@@ -555,6 +605,19 @@ def handle_node_heartbeat(topic, payload_text):
             )
             return
 
+    # Señal Wi-Fi opcional (firmware >= nodo v1): entero en dBm, -127..0.
+    rssi_dbm = heartbeat.get("rssi_dbm")
+    if rssi_dbm is not None and (
+        isinstance(rssi_dbm, bool) or not isinstance(rssi_dbm, int) or not -127 <= rssi_dbm <= 0
+    ):
+        log_mqtt_rejection(
+            "node_heartbeat_rejected",
+            "invalid_rssi",
+            topic,
+            module_id,
+        )
+        return
+
     observed_at = utc_now_iso()
     node = node_states.setdefault(module_id, {})
     node.update({
@@ -563,10 +626,18 @@ def handle_node_heartbeat(topic, payload_text):
     })
 
     logger.info(
-        "event=node_heartbeat module=%s uptime_seconds=%s",
+        "event=node_heartbeat module=%s uptime_seconds=%s rssi_dbm=%s",
         safe_log_value(module_id, limit=32),
         safe_log_value(uptime_seconds, limit=32),
+        safe_log_value(rssi_dbm, limit=8),
     )
+    health = {}
+    if uptime_seconds is not None:
+        health["uptime_seconds"] = int(uptime_seconds)
+    if rssi_dbm is not None:
+        health["rssi_dbm"] = rssi_dbm
+    if health:
+        enqueue_node_health(module_id, health)
 
 
 def on_connect(client, userdata, connect_flags, reason_code, properties):
@@ -851,6 +922,11 @@ def start():
         daemon=True,
     )
     worker_thread.start()
+    threading.Thread(
+        target=node_health_worker,
+        name="NodeHealthWorker",
+        daemon=True,
+    ).start()
     logger.info(
         "event=service_started component=mqtt_subscriber broker=%s port=%s "
         "topic=%s tls_enabled=%s api_url_configured=%s",

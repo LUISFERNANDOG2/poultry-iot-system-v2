@@ -1327,6 +1327,12 @@ class Modulo(db.Model):
     codigo = db.Column(db.String(20), unique=True, nullable=False)
     nombre = db.Column(db.String(100))
     nave_id = db.Column(db.Integer, db.ForeignKey('naves.id'), nullable=True)
+    # Salud (migración 011): último status LWT y último heartbeat recibidos.
+    estado = db.Column(db.String(16))          # 'online' / 'offline'
+    estado_desde = db.Column(db.DateTime)
+    ultimo_latido = db.Column(db.DateTime)
+    uptime_s = db.Column(db.Integer)
+    rssi_dbm = db.Column(db.Integer)
 
 # Create tables and indexes if they don't exist
 with app.app_context():
@@ -3823,11 +3829,77 @@ def get_modulos():
                 'nave_id': m.nave_id if m else None,
                 'nave': nave,
                 'granja': granja,
-                'ultima_lectura': utc_iso(ultima)
+                'ultima_lectura': utc_iso(ultima),
+                'salud': {
+                    'estado': m.estado if m else None,
+                    'estado_desde': utc_iso(m.estado_desde) if m else None,
+                    'ultimo_latido': utc_iso(m.ultimo_latido) if m else None,
+                    'uptime_s': m.uptime_s if m else None,
+                    'rssi_dbm': m.rssi_dbm if m else None,
+                },
             })
         return jsonify(result)
     except Exception as e:
         return internal_error_response()
+
+MODULE_CODE_PATTERN = re.compile(r"M[1-9][0-9]{0,5}")
+
+
+@app.route('/api/modulos/<string:codigo>/salud', methods=['POST'])
+@limiter.limit(TELEMETRY_INGEST_RATE_LIMIT)
+def report_module_health(codigo):
+    """Salud de un nodo, reenviada por el suscriptor MQTT (llave de ingesta).
+
+    Cuerpo: {"status": "online"|"offline"} y/o
+            {"uptime_seconds": n, "rssi_dbm": n}  (heartbeat)
+    """
+    if not validate_ingest_key():
+        return jsonify({'error': 'No autorizado.'}), 401
+    if not MODULE_CODE_PATTERN.fullmatch(codigo or ''):
+        return jsonify({'error': 'Código de módulo inválido.'}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({'error': 'JSON inválido o vacío.'}), 400
+
+    status = data.get('status')
+    if status is not None and status not in ('online', 'offline'):
+        return jsonify({'error': 'status debe ser online u offline.'}), 400
+    uptime = data.get('uptime_seconds')
+    if uptime is not None and (isinstance(uptime, bool) or not isinstance(uptime, (int, float))
+                               or not math.isfinite(uptime) or not 0 <= uptime <= 10 * 365 * 86400):
+        return jsonify({'error': 'uptime_seconds inválido.'}), 400
+    rssi = data.get('rssi_dbm')
+    if rssi is not None and (isinstance(rssi, bool) or not isinstance(rssi, int) or not -127 <= rssi <= 0):
+        return jsonify({'error': 'rssi_dbm debe ser un entero entre -127 y 0.'}), 400
+    if status is None and uptime is None and rssi is None:
+        return jsonify({'error': 'Sin datos de salud.'}), 400
+
+    try:
+        now = datetime.utcnow()
+        modulo = Modulo.query.filter_by(codigo=codigo).first()
+        if modulo is None:
+            modulo = Modulo(codigo=codigo)
+            db.session.add(modulo)
+        if status is not None and status != modulo.estado:
+            modulo.estado = status
+            modulo.estado_desde = now
+        if uptime is not None or rssi is not None:
+            # Un heartbeat implica que el nodo está en línea.
+            modulo.ultimo_latido = now
+            if modulo.estado != 'online':
+                modulo.estado = 'online'
+                modulo.estado_desde = now
+        if uptime is not None:
+            modulo.uptime_s = int(uptime)
+        if rssi is not None:
+            modulo.rssi_dbm = rssi
+        db.session.commit()
+        return jsonify({'msg': 'ok'}), 200
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=module_health_failed module=%s', safe_log_value(codigo, limit=20))
+        return internal_error_response()
+
 
 @app.route('/api/modulos/<string:codigo>', methods=['PUT'])
 @auth_required(roles=["admin", "operador"])

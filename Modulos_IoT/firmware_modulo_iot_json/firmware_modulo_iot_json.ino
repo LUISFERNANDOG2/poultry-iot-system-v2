@@ -12,7 +12,7 @@
  * Publica en MQTT sobre TLS (8883) con usuario y contraseña:
  *   sensor/modulo<N>/data       JSON con id_lectura, hora (UTC) y variables
  *   sensor/modulo<N>/status     "online"/"offline" retenido (LWT)
- *   sensor/modulo<N>/heartbeat  {"timestamp","uptime_seconds"}
+ *   sensor/modulo<N>/heartbeat  {"timestamp","uptime_seconds","rssi_dbm"}
  *
  * Contrato (CLAUDE.md, "Telemetry contract"):
  *   temp °C, hum %, co2 ppm son obligatorios; co, nh3 (ppm), o2 (% vol.)
@@ -340,6 +340,9 @@ static void publishHeartbeat() {
     JsonDocument doc;
     doc["timestamp"] = ts;
     doc["uptime_seconds"] = millis() / 1000UL;
+    // Señal Wi-Fi para la ficha de salud del módulo en el tablero.
+    int rssi = WiFi.RSSI();
+    if (rssi < 0 && rssi >= -127) doc["rssi_dbm"] = rssi;
 
     char payload[96];
     serializeJson(doc, payload, sizeof(payload));
