@@ -1,0 +1,302 @@
+/* =========================================================================
+   Sistema de diseño — Poultry IoT
+   Tokens de color, tipografía y superficies para modo claro y oscuro.
+   Principio: el color se gana. En rango, la interfaz es neutra; solo una
+   variable fuera de umbral se pinta (precaución / peligro / crítico), y
+   siempre con icono + texto, nunca solo color.
+   El modo lo fija <html data-bs-theme="light|dark"> (script en <head>).
+   ========================================================================= */
+
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../vendor/barlow/barlow-semi-condensed-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../vendor/barlow/barlow-semi-condensed-latin-600-normal.woff2') format('woff2');
+}
+
+:root,
+[data-bs-theme="light"] {
+  /* Superficies */
+  --c-page:        #ECF0EE;   /* lámina galvanizada */
+  --c-surface:     #FFFFFF;   /* cal */
+  --c-surface-2:   #F5F8F6;   /* paneles internos, filas alternas */
+  --c-line:        #D9E1DD;
+  --c-line-strong: #BCC8C2;
+
+  /* Tinta */
+  --c-ink:   #1D2B24;
+  --c-ink-2: #4F5D57;         /* pizarra: texto secundario, ejes */
+  --c-ink-3: #5E6C65;         /* texto terciario (>= 4.5:1 en página) */
+
+  /* Marca e interacción */
+  --c-sidebar:      #2A6E50;  /* helecho */
+  --c-sidebar-ink:  #FFFFFF;
+  --c-sidebar-mute: rgba(255, 255, 255, 0.80);
+  --c-sidebar-hover: rgba(255, 255, 255, 0.10);
+  --c-sidebar-active: rgba(255, 255, 255, 0.16);
+  --c-topbar:       #FFFFFF;
+  --c-topbar-ink:   #1D2B24;
+  --c-accent:       #1F6F78;  /* agua: botones, interruptores, foco */
+  --c-accent-hover: #185960;
+  --c-accent-ink:   #FFFFFF;
+  --c-accent-soft:  #E3F0F1;
+
+  /* Estados (paleta de estado validada, fija en ambos modos) */
+  --s-good:    #0CA30C;
+  --s-warn:    #FAB219;
+  --s-serious: #EC835A;
+  --s-crit:    #D03B3B;
+  /* Texto de estado legible sobre superficie clara */
+  --s-good-ink:    #0B6E0B;
+  --s-warn-ink:    #8A5A00;
+  --s-serious-ink: #A5421B;
+  --s-crit-ink:    #B42318;
+  /* Fondos tenues de estado */
+  --s-warn-bg:    #FFF7E0;
+  --s-serious-bg: #FDEEE8;
+  --s-crit-bg:    #FBEAEA;
+  --s-stale-bg:   #EEF1F0;
+
+  /* Datos (gráficas) */
+  --c-data:      #2A78D6;
+  --c-data-fill: rgba(42, 120, 214, 0.08);
+  --c-grid:      #E3E9E6;
+
+  --shadow-pop: 0 8px 24px rgba(23, 43, 35, 0.12);
+  color-scheme: light;
+}
+
+[data-bs-theme="dark"] {
+  --c-page:        #141E19;
+  --c-surface:     #1C2923;
+  --c-surface-2:   #22312A;
+  --c-line:        #2F3F37;
+  --c-line-strong: #41544A;
+
+  --c-ink:   #E4ECE8;
+  --c-ink-2: #A9B8B0;
+  --c-ink-3: #8E9E96;
+
+  --c-sidebar:      #12261D;
+  --c-sidebar-ink:  #FFFFFF;
+  --c-sidebar-mute: rgba(255, 255, 255, 0.74);
+  --c-sidebar-hover: rgba(255, 255, 255, 0.07);
+  --c-sidebar-active: rgba(255, 255, 255, 0.12);
+  --c-topbar:       #18241F;
+  --c-topbar-ink:   #E4ECE8;
+  --c-accent:       #4FB0B8;
+  --c-accent-hover: #6CC2C9;
+  --c-accent-ink:   #0B2A2D;
+  --c-accent-soft:  #1D3A3D;
+
+  --s-good-ink:    #4CC94C;
+  --s-warn-ink:    #FAB219;
+  --s-serious-ink: #EC835A;
+  --s-crit-ink:    #F08A8A;
+  --s-warn-bg:    #332A12;
+  --s-serious-bg: #38231A;
+  --s-crit-bg:    #3A1D1D;
+  --s-stale-bg:   #202C26;
+
+  --c-data:      #3987E5;
+  --c-data-fill: rgba(57, 135, 229, 0.12);
+  --c-grid:      #2A3832;
+
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+/* ---- Bootstrap: mismos tokens en ambos modos ---- */
+:root,
+[data-bs-theme="light"],
+[data-bs-theme="dark"] {
+  --bs-body-bg: var(--c-page);
+  --bs-body-color: var(--c-ink);
+  --bs-body-font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  --bs-emphasis-color: var(--c-ink);
+  --bs-secondary-color: var(--c-ink-2);
+  --bs-tertiary-color: var(--c-ink-3);
+  --bs-secondary-bg: var(--c-surface-2);
+  --bs-tertiary-bg: var(--c-surface-2);
+  --bs-border-color: var(--c-line);
+  --bs-border-color-translucent: var(--c-line);
+  --bs-heading-color: var(--c-ink);
+  --bs-link-color: var(--c-accent);
+  --bs-link-hover-color: var(--c-accent-hover);
+  --bs-link-color-rgb: 31, 111, 120;
+  --bs-primary: var(--c-accent);
+  --bs-primary-rgb: 31, 111, 120;
+  --bs-focus-ring-color: color-mix(in srgb, var(--c-accent) 35%, transparent);
+  --bs-card-bg: var(--c-surface);
+}
+[data-bs-theme="dark"] {
+  --bs-link-color-rgb: 79, 176, 184;
+  --bs-primary-rgb: 79, 176, 184;
+}
+
+body {
+  background-color: var(--c-page);
+  color: var(--c-ink);
+  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Títulos: rotulación industrial, condensada */
+h1, h2, h3, .h1, .h2, .h3,
+.page-header h3 {
+  font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--c-ink);
+}
+
+/* Botones primarios = acento */
+.btn-primary {
+  --bs-btn-bg: var(--c-accent);
+  --bs-btn-border-color: var(--c-accent);
+  --bs-btn-color: var(--c-accent-ink);
+  --bs-btn-hover-bg: var(--c-accent-hover);
+  --bs-btn-hover-border-color: var(--c-accent-hover);
+  --bs-btn-hover-color: var(--c-accent-ink);
+  --bs-btn-active-bg: var(--c-accent-hover);
+  --bs-btn-active-border-color: var(--c-accent-hover);
+  --bs-btn-active-color: var(--c-accent-ink);
+  --bs-btn-disabled-bg: var(--c-accent);
+  --bs-btn-disabled-border-color: var(--c-accent);
+  --bs-btn-disabled-color: var(--c-accent-ink);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--c-accent);
+  --bs-btn-border-color: var(--c-accent);
+  --bs-btn-hover-bg: var(--c-accent);
+  --bs-btn-hover-border-color: var(--c-accent);
+  --bs-btn-hover-color: var(--c-accent-ink);
+  --bs-btn-active-bg: var(--c-accent);
+  --bs-btn-active-color: var(--c-accent-ink);
+}
+.btn-outline-secondary {
+  --bs-btn-color: var(--c-ink-2);
+  --bs-btn-border-color: var(--c-line-strong);
+  --bs-btn-hover-bg: var(--c-surface-2);
+  --bs-btn-hover-color: var(--c-ink);
+  --bs-btn-hover-border-color: var(--c-line-strong);
+  --bs-btn-active-bg: var(--c-surface-2);
+  --bs-btn-active-color: var(--c-ink);
+}
+
+.form-check-input:checked {
+  background-color: var(--c-accent);
+  border-color: var(--c-accent);
+}
+.form-control, .form-select {
+  background-color: var(--c-surface);
+  border-color: var(--c-line-strong);
+  color: var(--c-ink);
+}
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 0.2rem var(--bs-focus-ring-color);
+}
+.form-control::placeholder { color: var(--c-ink-3); }
+
+.card,
+.modal-content,
+.dropdown-menu {
+  background-color: var(--c-surface);
+  border-color: var(--c-line);
+  color: var(--c-ink);
+}
+.card-header {
+  background-color: var(--c-surface);
+  border-bottom-color: var(--c-line);
+}
+.modal-header, .modal-footer { border-color: var(--c-line); }
+.modal-content { box-shadow: var(--shadow-pop); }
+
+.table {
+  --bs-table-bg: var(--c-surface);
+  --bs-table-color: var(--c-ink);
+  --bs-table-border-color: var(--c-line);
+  --bs-table-striped-bg: var(--c-surface-2);
+  --bs-table-hover-bg: var(--c-surface-2);
+}
+.table > thead th {
+  color: var(--c-ink-2);
+  font-weight: 600;
+  background: var(--c-surface-2);
+}
+.text-muted { color: var(--c-ink-2) !important; }
+
+/* Foco visible para teclado en todo el sistema */
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Selector de tema en la barra superior ---- */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--c-line);
+  background: transparent;
+  color: var(--c-topbar-ink);
+  font-size: 1rem;
+  cursor: pointer;
+}
+.theme-toggle:hover { background: var(--c-surface-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- Utilidades de Bootstrap con color fijo → tokens (modo oscuro) ---- */
+.bg-white { background-color: var(--c-surface) !important; }
+.bg-light { background-color: var(--c-surface-2) !important; }
+.text-dark { color: var(--c-ink) !important; }
+.border, .border-top, .border-bottom, .border-start, .border-end { border-color: var(--c-line); }
+.pagination {
+  --bs-pagination-bg: var(--c-surface);
+  --bs-pagination-color: var(--c-accent);
+  --bs-pagination-border-color: var(--c-line);
+  --bs-pagination-hover-bg: var(--c-surface-2);
+  --bs-pagination-hover-color: var(--c-accent-hover);
+  --bs-pagination-hover-border-color: var(--c-line);
+  --bs-pagination-focus-bg: var(--c-surface-2);
+  --bs-pagination-active-bg: var(--c-accent);
+  --bs-pagination-active-border-color: var(--c-accent);
+  --bs-pagination-active-color: var(--c-accent-ink);
+  --bs-pagination-disabled-bg: var(--c-surface);
+  --bs-pagination-disabled-color: var(--c-ink-3);
+  --bs-pagination-disabled-border-color: var(--c-line);
+}
+.btn-group > .btn-outline-primary.active,
+.btn-check:checked + .btn-outline-primary {
+  background-color: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+.form-switch .form-check-input:not(:checked) { background-color: var(--c-surface); }
+
+/* Deslizadores (modal de umbrales) con el color de acento */
+.form-range::-webkit-slider-thumb { background-color: var(--c-accent); }
+.form-range::-moz-range-thumb     { background-color: var(--c-accent); }
+.form-range::-webkit-slider-runnable-track { background-color: var(--c-line); }
+.form-range::-moz-range-track              { background-color: var(--c-line); }
+.form-range:focus::-webkit-slider-thumb { box-shadow: 0 0 0 0.2rem var(--bs-focus-ring-color); }
+

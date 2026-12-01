@@ -5,66 +5,101 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login - Sistema de Monitoreo Avícola</title>
+  <script>
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('theme_pref') || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/inter.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
   <style>
+    /* Fondo de marca sólido (helecho); la tarjeta lleva el contenido. */
     body {
-      background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%);
+      background: var(--c-sidebar);
       min-height: 100vh;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 18px;
       padding: 24px 0;
-      font-family: 'Segoe UI', sans-serif;
+    }
+
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 1.35rem;
+    }
+    .login-brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.16);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .card-custom {
-      background: rgba(255, 255, 255, 0.95);
-      border-radius: 15px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      background: var(--c-surface);
+      color: var(--c-ink);
+      border-radius: 14px;
+      box-shadow: var(--shadow-pop);
       overflow: hidden;
-      width: 450px;
-      max-width: 90%;
-      transition: transform 0.3s ease;
-    }
-
-    .card-custom:hover {
-      transform: translateY(-5px);
+      width: 420px;
+      max-width: 92%;
     }
 
     .card-header-custom {
-      background: #2e7d32;
-      color: white;
-      padding: 20px;
-      text-align: center;
+      padding: 22px 24px 4px;
     }
+    .card-header-custom h4 {
+      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 1.6rem;
+      color: var(--c-ink);
+    }
+    .card-header-custom small { color: var(--c-ink-2); }
 
-    .form-control:focus {
-      border-color: #2e7d32;
-      box-shadow: 0 0 0 0.25rem rgba(46, 125, 50, 0.25);
+    .lang-toggle-btn {
+      border: 1px solid var(--c-line-strong);
+      color: var(--c-ink-2);
+      background: transparent;
     }
+    .lang-toggle-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
 
     .btn-primary-custom {
-      background-color: #2e7d32;
-      border-color: #2e7d32;
-      color: white;
+      background-color: var(--c-accent);
+      border-color: var(--c-accent);
+      color: var(--c-accent-ink);
       width: 100%;
-      padding: 12px;
-      font-weight: 500;
-      transition: all 0.3s ease;
+      padding: 11px;
+      font-weight: 600;
     }
-
-    .btn-primary-custom:hover {
-      background-color: #1b5e20;
-      border-color: #1b5e20;
-      transform: translateY(-2px);
+    .btn-primary-custom:hover,
+    .btn-primary-custom:focus-visible {
+      background-color: var(--c-accent-hover);
+      border-color: var(--c-accent-hover);
+      color: var(--c-accent-ink);
     }
 
     .mfa-qr {
       width: 200px;
       max-width: 100%;
       aspect-ratio: 1;
+      background: #fff;   /* el QR necesita fondo claro para leerse */
+      padding: 8px;
+      border-radius: 8px;
     }
 
     .mfa-manual-key {
@@ -81,14 +116,17 @@
 </head>
 
 <body>
+  <div class="login-brand" aria-hidden="true">
+    <span class="login-brand-mark"><i class="bi bi-thermometer-sun"></i></span>
+    <span data-i18n="app.title_short">Monitoreo avícola</span>
+  </div>
   <div class="card-custom">
     <div class="card-header-custom">
       <div class="d-flex justify-content-end mb-1">
-        <button class="btn btn-sm btn-outline-light lang-toggle-btn" onclick="toggleLanguage()"
+        <button class="btn btn-sm lang-toggle-btn" onclick="toggleLanguage()"
                 style="min-width:36px; font-weight:600;">EN</button>
       </div>
       <h4 class="mb-0">
-        <i class="bi bi-shield-lock me-2"></i>
         {% if mfa_step and mfa_setup_required %}
           <span data-i18n="login.mfa_setup_title">Configurar autenticación</span>
         {% elif mfa_step %}

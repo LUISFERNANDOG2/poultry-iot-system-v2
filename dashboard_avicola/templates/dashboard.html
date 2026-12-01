@@ -1,33 +1,24 @@
 {% extends 'base.html' %}
 {% block content %}
 
-<div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
+<!-- Encabezado: lugar y parvada a la izquierda, controles a la derecha -->
+<div class="dash-header">
   <div>
-    <h3 class="mb-1"><i class="bi bi-speedometer2 me-2" style="color:var(--green-mid);"></i><span data-i18n="dashboard.title">Dashboard</span></h3>
-    <p class="text-muted mb-0 d-none d-md-block" data-i18n="dashboard.subtitle">Visualización de datos en tiempo real</p>
+    <h3 class="dash-title" id="dashTitle" data-i18n="dashboard.title">Dashboard</h3>
+    <div class="dash-flock" id="parvadaCard" style="display:none;">
+      <i class="bi bi-calendar-week" aria-hidden="true"></i>
+      <strong id="parvadaSemanaNum">—</strong>
+      <span id="parvadaDia"></span>
+      <span class="visually-hidden"><span id="parvadaGranja">—</span> <span id="parvadaNave">—</span></span>
+    </div>
   </div>
-</div>
-<nav class="breadcrumb-bar">
-  <i class="bi bi-house-fill" style="font-size:0.68rem; color:var(--green-mid);"></i>
-  <span class="breadcrumb-sep">/</span>
-  <span data-i18n="dashboard.title">Dashboard</span>
-</nav>
-
-<div class="controls-panel">
-  <div class="row g-3 align-items-end">
-    <div class="col-sm-6 col-md-3">
-      <span class="ctrl-label" data-i18n="dashboard.lbl_module">Módulo</span>
+  <div class="dash-controls">
+    <div class="ctrl">
+      <label class="ctrl-label" for="moduleSelect" data-i18n="dashboard.lbl_module">Módulo</label>
       <select class="form-select form-select-sm" id="moduleSelect"></select>
     </div>
-    <div class="col-sm-6 col-md-5">
-      <div class="d-flex justify-content-between align-items-center mb-1">
-        <span class="ctrl-label mb-0" data-i18n="dashboard.lbl_range">Rango</span>
-        {% if user_data.permissions.update_thresholds %}
-        <button class="btn btn-sm btn-outline-secondary py-0" style="font-size:0.75rem;" data-bs-toggle="modal" data-bs-target="#thresholdsModal">
-          <i class="bi bi-sliders me-1"></i><span data-i18n="dashboard.btn_thresholds">Umbrales</span>
-        </button>
-        {% endif %}
-      </div>
+    <div class="ctrl">
+      <label class="ctrl-label" for="rangeSelect" data-i18n="dashboard.lbl_range">Rango</label>
       <select class="form-select form-select-sm" id="rangeSelect">
         <option value="1m"  data-i18n="dashboard.range_1m">Último minuto</option>
         <option value="10m" data-i18n="dashboard.range_10m">Últimos 10 minutos</option>
@@ -41,24 +32,18 @@
         <option value="custom" data-i18n="dashboard.range_custom">Rango personalizado</option>
       </select>
     </div>
-    <div class="col-sm-12 col-md-4">
-      <span class="ctrl-label" data-i18n="dashboard.optional_sensor">Sensor opcional</span>
-      <div>
-        <label class="wind-chip" for="airVelocityToggle">
-          <input class="form-check-input" type="checkbox" role="switch" id="airVelocityToggle" onchange="onAirVelocityToggle(this.checked)">
-          <i class="bi bi-wind"></i>
-          <span data-i18n="dashboard.air_velocity_toggle">Velocidad del aire</span>
-        </label>
-        <span class="wind-chip-hint" data-i18n="dashboard.air_velocity_toggle_hint">Activa si el módulo tiene anemómetro</span>
-      </div>
-    </div>
+    {% if user_data.permissions.update_thresholds %}
+    <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#thresholdsModal">
+      <i class="bi bi-sliders me-1"></i><span data-i18n="dashboard.btn_thresholds">Umbrales</span>
+    </button>
+    {% endif %}
   </div>
-  <div class="d-none gap-2 mt-3" id="customRangeContainer">
+</div>
+<div class="d-none gap-2 mb-3" id="customRangeContainer">
     <input type="text" id="fromDate" class="form-control form-control-sm" placeholder="YYYY-MM-DD HH:MM" autocomplete="off">
     <input type="text" id="toDate"   class="form-control form-control-sm" placeholder="YYYY-MM-DD HH:MM" autocomplete="off">
     <button class="btn btn-primary btn-sm flex-shrink-0" id="applyRangeBtn" onclick="applyCustomRange()" data-i18n="dashboard.btn_filter">Filtrar</button>
   </div>
-</div>
 
 <!-- Thresholds Modal -->
 {% if user_data.permissions.update_thresholds %}
@@ -97,225 +82,235 @@
 </div>
 {% endif %}
 
-<!-- Parvada Info Card — shown when selected module has an assigned flock -->
-<div id="parvadaCard" class="card border-start border-4 border-warning mb-3" style="display:none;">
-  <div class="card-body py-2 px-3">
-    <div class="d-flex flex-wrap align-items-center gap-3 justify-content-between">
-
-      <!-- Left: Granja › Nave breadcrumb -->
-      <div class="d-flex align-items-center gap-2 flex-wrap">
-        <div class="d-flex align-items-center gap-1">
-          <i class="bi bi-geo-alt-fill text-success"></i>
-          <span class="text-muted small" data-i18n="dashboard.parvada_granja">Granja</span>
-          <span class="fw-bold ms-1" id="parvadaGranja">—</span>
-        </div>
-        <i class="bi bi-chevron-right text-muted" style="font-size:.75rem;"></i>
-        <div class="d-flex align-items-center gap-1">
-          <i class="bi bi-house-fill text-primary"></i>
-          <span class="text-muted small" data-i18n="dashboard.parvada_nave">Nave</span>
-          <span class="fw-bold ms-1" id="parvadaNave">—</span>
-        </div>
-      </div>
-
-      <!-- Right: Week number (prominent) -->
-      <div class="d-flex align-items-center gap-3">
-        <div class="vr d-none d-sm-block" style="height:36px;"></div>
-        <i class="bi bi-calendar-week-fill text-warning fs-4 d-none d-sm-block"></i>
-        <div class="lh-1">
-          <div class="text-muted text-uppercase fw-semibold" style="font-size:.68rem; letter-spacing:.05em;"
-               data-i18n="dashboard.parvada_lbl">Semana de Parvada</div>
-          <div class="d-flex align-items-baseline gap-2 mt-1">
-            <span id="parvadaSemanaNum" class="fw-bold lh-1" style="font-size:1.9rem; color:#2e7d32;">—</span>
-            <span class="text-muted" id="parvadaDia" style="font-size:.82rem;"></span>
-          </div>
-        </div>
-      </div>
-
-    </div>
+<!-- Estado de la nave: responde "¿está bien?" en una frase -->
+<div class="status-band" id="statusBand" data-state="pending" role="status" aria-live="polite">
+  <i class="bi bi-hourglass-split status-band-icon" id="statusIcon" aria-hidden="true"></i>
+  <div class="status-band-text">
+    <div class="status-headline" id="statusHeadline" data-i18n="status.waiting">Esperando lecturas del módulo</div>
+    <div class="status-detail" id="statusDetail"></div>
+  </div>
+  <div class="status-fresh">
+    <span class="live-dot pending" id="connectionDot"></span>
+    <span id="connectionStatus" data-i18n="status.connecting">Conectando…</span>
+    <span id="lastUpdateTime"></span>
   </div>
 </div>
 
-<!-- Sensor cards -->
-<div class="row mb-3">
-  <div class="col-6 col-md mb-3">
+<!-- Sensor cards: rejilla de columnas iguales; el ancho no depende del valor -->
+<div class="sensor-grid mb-3" id="sensorGrid">
+  <div class="sensor-cell" data-var="temp">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-temp">
         <i class="bi bi-thermometer-half"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_temp">Temperatura</div>
-        <div class="sensor-value" id="temp">-- °C</div>
-        <div class="sensor-delta" id="temp_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="temp"><span class="sensor-number">--</span><span class="sensor-unit">°C</span></div>
+        <div class="sensor-delta" id="temp_delta"></div>
+        <div class="sensor-status" id="temp_status"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-6 col-md mb-3">
+  <div class="sensor-cell" data-var="hum">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-hum">
         <i class="bi bi-droplet-fill"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_hum">Humedad</div>
-        <div class="sensor-value" id="hum">-- %</div>
-        <div class="sensor-delta" id="hum_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="hum"><span class="sensor-number">--</span><span class="sensor-unit">%</span></div>
+        <div class="sensor-delta" id="hum_delta"></div>
+        <div class="sensor-status" id="hum_status"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-6 col-md mb-3">
+  <div class="sensor-cell" data-var="nh3">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-nh3">
         <i class="bi bi-exclamation-diamond-fill"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_ammonia">Amoniaco</div>
-        <div class="sensor-value" id="ammonia">-- ppm</div>
-        <div class="sensor-delta" id="nh3_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="ammonia"><span class="sensor-number">--</span><span class="sensor-unit">ppm</span></div>
+        <div class="sensor-delta" id="nh3_delta"></div>
+        <div class="sensor-status" id="nh3_status"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-6 col-md mb-3">
+  <div class="sensor-cell" data-var="co">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-co">
         <i class="bi bi-cloud-fog-fill"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_co">CO</div>
-        <div class="sensor-value" id="co">-- ppm</div>
-        <div class="sensor-delta" id="co_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="co"><span class="sensor-number">--</span><span class="sensor-unit">ppm</span></div>
+        <div class="sensor-delta" id="co_delta"></div>
+        <div class="sensor-status" id="co_status"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-6 col-md mb-3">
+  <div class="sensor-cell" data-var="co2">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-co2">
         <i class="bi bi-cloud-fog2-fill"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_co2">CO₂</div>
-        <div class="sensor-value" id="co2">-- ppm</div>
-        <div class="sensor-delta" id="co2_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="co2"><span class="sensor-number">--</span><span class="sensor-unit">ppm</span></div>
+        <div class="sensor-delta" id="co2_delta"></div>
+        <div class="sensor-status" id="co2_status"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-6 col-md mb-3">
+  <div class="sensor-cell" data-var="o2">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-o2">
         <i class="bi bi-circle"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_oxygen">Oxígeno</div>
-        <div class="sensor-value" id="oxygen">-- %</div>
-        <div class="sensor-delta" id="oxygen_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="oxygen"><span class="sensor-number">--</span><span class="sensor-unit">%</span></div>
+        <div class="sensor-delta" id="oxygen_delta"></div>
+        <div class="sensor-status" id="oxygen_status"></div>
       </div>
     </div>
   </div>
 
-  <!-- Velocidad del aire: solo visible con el toggle activo -->
-  <div class="col-6 col-md mb-3 card-air-velocity" style="display:none;">
+  <div class="sensor-cell" data-var="vel">
     <div class="sensor-card">
       <div class="sensor-icon-wrap sensor-icon-wind">
         <i class="bi bi-wind"></i>
       </div>
       <div class="sensor-body">
         <div class="sensor-label" data-i18n="dashboard.card_air_velocity">Velocidad del aire</div>
-        <div class="sensor-value" id="air_velocity">-- m/s</div>
-        <div class="sensor-delta" id="air_velocity_delta"><span class="delta-neutral">—</span></div>
+        <div class="sensor-value" id="air_velocity"><span class="sensor-number">--</span><span class="sensor-unit">m/s</span></div>
+        <div class="sensor-delta" id="air_velocity_delta"></div>
+        <div class="sensor-status" id="air_velocity_status"></div>
       </div>
     </div>
   </div>
+  <div class="sensor-grid-empty" id="noVariablesMsg" hidden>
+    <i class="bi bi-eye-slash me-2"></i><span data-i18n="dashboard.no_vars">No hay variables seleccionadas. Activa al menos una en «Variables visibles».</span>
+  </div>
 </div>
 
-<!-- Connection status strip -->
-<div class="status-strip mb-3">
-  <div class="live-dot pending" id="connectionDot"></div>
-  <span id="connectionStatus" class="fw-semibold" data-i18n="dashboard.connected">Conectado</span>
-  <span class="text-muted" id="lastUpdateTime"></span>
-  <span class="ms-auto d-none d-md-flex align-items-center gap-1" style="font-size:0.75rem; color:#90a4ae;">
-    <i class="bi bi-clock" style="font-size:0.7rem;"></i>
-    <span id="lastDataTime">--</span>
-  </span>
-</div>
+<details class="view-panel" id="viewPanel">
+  <summary><i class="bi bi-sliders2" aria-hidden="true"></i><span data-i18n="dashboard.visible_vars">Variables visibles</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+  <div class="view-panel-body">
+      <div class="var-chips" role="group" aria-label="Variables visibles">
+        <label class="var-chip" for="var_temp">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_temp" data-var-toggle="temp">
+          <i class="bi bi-thermometer-half"></i>
+          <span data-i18n="dashboard.card_temp">Temperatura</span>
+        </label>
+        <label class="var-chip" for="var_hum">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_hum" data-var-toggle="hum">
+          <i class="bi bi-droplet-fill"></i>
+          <span data-i18n="dashboard.card_hum">Humedad</span>
+        </label>
+        <label class="var-chip" for="var_nh3">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_nh3" data-var-toggle="nh3">
+          <i class="bi bi-exclamation-diamond-fill"></i>
+          <span data-i18n="dashboard.card_ammonia">Amoniaco</span>
+        </label>
+        <label class="var-chip" for="var_co">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_co" data-var-toggle="co">
+          <i class="bi bi-cloud-fog-fill"></i>
+          <span data-i18n="dashboard.card_co">CO</span>
+        </label>
+        <label class="var-chip" for="var_co2">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_co2" data-var-toggle="co2">
+          <i class="bi bi-cloud-fog2-fill"></i>
+          <span data-i18n="dashboard.card_co2">CO₂</span>
+        </label>
+        <label class="var-chip" for="var_o2">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_o2" data-var-toggle="o2">
+          <i class="bi bi-circle"></i>
+          <span data-i18n="dashboard.card_oxygen">Oxígeno</span>
+        </label>
+        <label class="var-chip" for="var_vel">
+          <input class="form-check-input" type="checkbox" role="switch" id="var_vel" data-var-toggle="vel">
+          <i class="bi bi-wind"></i>
+          <span data-i18n="dashboard.card_air_velocity">Velocidad del aire</span>
+        </label>
+      </div>
+      <span class="var-chips-hint" data-i18n="dashboard.visible_vars_hint">Solo cambia la vista: los datos se siguen guardando y las alertas siguen activas.</span>
+  </div>
+</details>
 
 <!-- Charts -->
-<div class="row g-4 mb-4">
-  <div class="col-md-6">
+<div class="row g-3 mb-4">
+  <div class="col-md-6" data-var="temp">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(229,57,53,0.1);color:#e53935;"><i class="bi bi-thermometer-half"></i></div>
-          <span data-i18n="dashboard.card_temp">Temperatura</span>
+          <span data-i18n="dashboard.card_temp">Temperatura</span><span class="chart-unit">°C</span>
         </div>
       </div>
       <canvas id="temperatureChart"></canvas>
     </div>
   </div>
-  <div class="col-md-6">
+  <div class="col-md-6" data-var="hum">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(30,136,229,0.1);color:#1e88e5;"><i class="bi bi-droplet-fill"></i></div>
-          <span data-i18n="dashboard.card_hum">Humedad</span>
+          <span data-i18n="dashboard.card_hum">Humedad</span><span class="chart-unit">%</span>
         </div>
       </div>
       <canvas id="humidityChart"></canvas>
     </div>
   </div>
-  <div class="col-md-6">
+  <div class="col-md-6" data-var="nh3">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(251,140,0,0.1);color:#fb8c00;"><i class="bi bi-exclamation-diamond-fill"></i></div>
-          <span data-i18n="dashboard.card_ammonia">Amoniaco</span>
+          <span data-i18n="dashboard.card_ammonia">Amoniaco</span><span class="chart-unit">ppm</span>
         </div>
       </div>
       <canvas id="ammoniaChart"></canvas>
     </div>
   </div>
-  <div class="col-md-6">
+  <div class="col-md-6" data-var="co">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(66,66,66,0.1);color:#424242;"><i class="bi bi-cloud-fog-fill"></i></div>
-          <span data-i18n="dashboard.card_co">CO</span>
+          <span data-i18n="dashboard.card_co">CO</span><span class="chart-unit">ppm</span>
         </div>
       </div>
       <canvas id="coChart"></canvas>
     </div>
   </div>
-  <div class="col-md-6">
+  <div class="col-md-6" data-var="co2">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(142,36,170,0.1);color:#8e24aa;"><i class="bi bi-cloud-fog2-fill"></i></div>
-          <span data-i18n="dashboard.card_co2">CO₂</span>
+          <span data-i18n="dashboard.card_co2">CO₂</span><span class="chart-unit">ppm</span>
         </div>
       </div>
       <canvas id="co2Chart"></canvas>
     </div>
   </div>
-  <div class="col-md-6">
+  <div class="col-md-6" data-var="o2">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(0,137,123,0.1);color:#00897b;"><i class="bi bi-circle"></i></div>
-          <span data-i18n="dashboard.card_oxygen">Oxígeno</span>
+          <span data-i18n="dashboard.card_oxygen">Oxígeno</span><span class="chart-unit">% vol.</span>
         </div>
       </div>
       <canvas id="oxygenChart"></canvas>
     </div>
   </div>
-  <!-- Gráfica de velocidad del aire: solo visible con el toggle activo -->
-  <div class="col-md-6 chart-air-velocity" style="display:none;">
+  <div class="col-md-6" data-var="vel">
     <div class="chart-container">
       <div class="chart-header">
         <div class="chart-title">
-          <div class="chart-title-icon" style="background:rgba(84,110,122,0.1);color:#546e7a;"><i class="bi bi-wind"></i></div>
-          <span data-i18n="dashboard.card_air_velocity">Velocidad del aire</span>
+          <span data-i18n="dashboard.card_air_velocity">Velocidad del aire</span><span class="chart-unit">m/s</span>
         </div>
       </div>
       <canvas id="airVelocityChart"></canvas>
@@ -338,10 +333,7 @@
   // El sondeo de datos en vivo e históricos se programa en dashboard.js.
   document.addEventListener('DOMContentLoaded', function () {
     initializeDashboard();
-    const airVelocityEnabled = isAirVelocityEnabled();
-    const toggle = document.getElementById('airVelocityToggle');
-    if (toggle) toggle.checked = airVelocityEnabled;
-    applyAirVelocityToggle(airVelocityEnabled);
+    setupVariableToggles();
   });
 
   // Re-init charts labels when language changes

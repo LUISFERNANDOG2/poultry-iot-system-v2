@@ -5,30 +5,37 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Dashboard{% endblock %}</title>
+  <script>
+    // Tema antes de pintar, para no parpadear: auto (sistema) | light | dark.
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('theme_pref') || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme-pref', pref);
+    })();
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.css') }}">
   <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/inter.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <script src="{{ url_for('static', filename='vendor/luxon.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/chartjs-adapter-luxon.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
-    body {
-      background-color: #f3f5f3;
-      font-family: 'Inter', "Segoe UI", Arial, sans-serif;
-      overflow-x: hidden;
-    }
+    body { overflow-x: hidden; }
 
+    /* Barra superior: clara y silenciosa; la marca vive en la barra lateral */
     .topbar {
-      background-color: #1b4d1a;
-      color: white;
+      background-color: var(--c-topbar);
+      color: var(--c-topbar-ink);
+      border-bottom: 1px solid var(--c-line);
       padding: 10px 20px;
       display: flex;
       justify-content: space-between;
@@ -39,54 +46,60 @@
       right: 0;
       z-index: 1001;
       height: 60px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
     }
     .topbar h5 {
-      font-size: 0.95rem;
+      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+      font-size: 1.15rem;
       font-weight: 600;
-      letter-spacing: 0.01em;
       margin: 0;
+      color: var(--c-topbar-ink);
     }
+    .topbar-brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: #2A6E50;   /* helecho en ambos modos */
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+    .topbar-meta { font-size: 0.8rem; color: var(--c-ink-2); }
+    .topbar-meta strong { color: var(--c-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
     .topbar-action-btn {
       width: 36px;
       height: 36px;
       border-radius: 50%;
-      border: none;
+      border: 1px solid var(--c-line);
+      background: transparent;
+      color: var(--c-topbar-ink);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.1rem;
+      font-size: 1rem;
       cursor: pointer;
-      transition: background 0.2s;
       text-decoration: none;
     }
-    .topbar-action-btn.alerts {
-      background: #e6b800;
-      color: #1b4d1a;
-    }
-    .topbar-action-btn.alerts:hover { background: #ffd600; }
-    .topbar-action-btn.settings {
-      background: rgba(255,255,255,0.18);
-      color: white;
-    }
-    .topbar-action-btn.settings:hover { background: rgba(255,255,255,0.3); }
+    .topbar-action-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
 
     .sidebar-toggle {
       display: none;
       background: none;
       border: none;
-      color: white;
+      color: var(--c-topbar-ink);
       font-size: 1.5rem;
       cursor: pointer;
       padding: 5px 10px;
-      margin-right: 10px;
+      margin-right: 4px;
     }
 
     .sidebar {
-      background: linear-gradient(180deg, #1e5620 0%, #2e7d32 100%);
-      color: white;
+      background: var(--c-sidebar);
+      color: var(--c-sidebar-ink);
       height: calc(100vh - 60px);
-      padding-top: 20px;
+      padding-top: 12px;
       position: fixed;
       width: 250px;
       top: 60px;
@@ -95,65 +108,53 @@
       z-index: 1000;
       overflow-y: auto;
       transform: translateX(0);
-      border-right: 1px solid rgba(0,0,0,0.1);
       display: flex;
       flex-direction: column;
     }
-
-    .sidebar.collapsed {
-      transform: translateX(-100%);
-    }
-
-    .sidebar-nav {
-      flex: 1;
-    }
+    .sidebar.collapsed { transform: translateX(-100%); }
+    .sidebar-nav { flex: 1; }
 
     .sidebar .sidebar-link {
-      color: rgba(255,255,255,0.88);
+      color: var(--c-sidebar-mute);
       text-decoration: none;
       display: block;
-      padding: 11px 18px;
-      margin: 3px 10px;
+      padding: 10px 16px;
+      margin: 2px 10px;
       border-radius: 8px;
-      transition: background-color 0.2s, color 0.2s;
-      font-size: 0.92rem;
+      font-size: 0.93rem;
       font-weight: 500;
       border: 0;
-      border-left: 3px solid transparent;
       background: transparent;
       width: calc(100% - 20px);
       text-align: left;
     }
-
     .sidebar .sidebar-link:hover {
-      background-color: rgba(255,255,255,0.12);
-      color: #fff;
+      background-color: var(--c-sidebar-hover);
+      color: var(--c-sidebar-ink);
     }
-
     .sidebar .sidebar-link.active {
-      background-color: rgba(255,255,255,0.18);
-      color: #fff;
-      border-left: 3px solid #a5d6a7;
+      background-color: var(--c-sidebar-active);
+      color: var(--c-sidebar-ink);
+      box-shadow: inset 3px 0 0 #fff;
       font-weight: 600;
     }
+    .sidebar .sidebar-link:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 
     .sidebar-footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
       padding: 8px 0 12px;
       margin-top: 12px;
     }
 
     .mfa-status-row {
-      border-top: 1px solid #dee2e6;
+      border-top: 1px solid var(--c-line);
       padding-top: 1rem;
     }
 
-    /* Avatar: styles in dashboard.css (.sidebar-user) */
-
     .content {
       margin-left: 250px;
-      padding: 20px;
-      padding-top: 10px;
+      padding: 20px 24px;
+      padding-top: 14px;
       margin-top: 60px;
       transition: margin-left 0.3s ease;
       min-height: calc(100vh - 60px);
@@ -161,47 +162,32 @@
       max-width: 1600px;
       margin-right: auto;
     }
-
-    .content.expanded {
-      margin-left: 0;
-      width: 100%;
-      max-width: 100%;
-    }
+    .content.expanded { margin-left: 0; width: 100%; max-width: 100%; }
 
     @media (min-width: 1800px) {
-      .content {
-        margin-left: 250px !important;
-        max-width: 1800px;
-      }
+      .content { margin-left: 250px !important; max-width: 1800px; }
     }
 
     @media (max-width: 992px) {
-      .sidebar-toggle {
-        display: block;
-      }
-
-      .sidebar {
-        transform: translateX(-100%);
-        box-shadow: none;
-      }
-
+      .sidebar-toggle { display: block; }
+      .sidebar { transform: translateX(-100%); }
       .sidebar.mobile-show {
         transform: translateX(0) !important;
-        box-shadow: 4px 0 10px rgba(0, 0, 0, 0.2);
+        box-shadow: var(--shadow-pop);
       }
-
       .content {
         margin-left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
+        padding: 16px;
       }
-
-      .content.expanded {
-        margin-left: 0;
-      }
+      .content.expanded { margin-left: 0; }
+      .topbar { padding: 10px 12px; }
     }
-
-    /* User Profile Text Limits — moved to dashboard.css */
+    @media (max-width: 576px) {
+      .topbar h5 { font-size: 1.05rem; }
+      .topbar-brand-mark { display: none; }
+    }
   </style>
 </head>
 
@@ -212,19 +198,25 @@
       <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle sidebar">
         <i class="bi bi-list"></i>
       </button>
-      <h5 data-i18n="app.title">Sistema de Monitoreo de Granjas Avícolas</h5>
+      <span class="topbar-brand-mark" aria-hidden="true"><i class="bi bi-thermometer-sun"></i></span>
+      <h5 class="d-none d-sm-block" data-i18n="app.title">Sistema de Monitoreo de Granjas Avícolas</h5>
+      <h5 class="d-sm-none" data-i18n="app.title_short">Monitoreo avícola</h5>
     </div>
     <div class="d-flex align-items-center gap-2">
-      <span class="d-none d-lg-inline text-white-50" style="font-size:0.8rem;">
+      <span class="d-none d-lg-inline topbar-meta">
         <span data-i18n="app.last_update">Última actualización:</span>
-        <strong id="lastUpdate" class="text-white ms-1">--</strong>
+        <strong id="lastUpdate" class="ms-1">--</strong>
       </span>
       <button class="lang-pill" onclick="toggleLanguage()" id="langToggleBtn" title="Cambiar idioma">ES&nbsp;<span style="opacity:.4;">|</span>&nbsp;EN</button>
-      <a href="/alerts" class="topbar-action-btn alerts" title="Alertas">
-        <i class="bi bi-bell-fill"></i>
+      <button class="theme-toggle" id="themeToggleBtn" type="button" onclick="cycleThemePref()"
+              data-i18n-title="theme.toggle" title="Tema" aria-label="Tema">
+        <i class="bi bi-circle-half" id="themeToggleIcon"></i>
+      </button>
+      <a href="/alerts" class="topbar-action-btn alerts" title="Alertas" aria-label="Alertas">
+        <i class="bi bi-bell"></i>
       </a>
-      <button class="topbar-action-btn settings" onclick="openProfileSettings()" title="Perfil">
-        <i class="bi bi-gear-fill"></i>
+      <button class="topbar-action-btn settings" onclick="openProfileSettings()" title="Perfil" aria-label="Perfil">
+        <i class="bi bi-gear"></i>
       </button>
     </div>
   </div>
@@ -236,7 +228,7 @@
   <div class="sidebar" id="sidebar">
     <div class="sidebar-user">
       <div class="sidebar-avatar" id="userAvatar" onclick="openProfileSettings()" title="Editar perfil">
-        <strong id="userInitials" style="font-size:1.3rem; color:#fff;">DG</strong>
+        <strong id="userInitials" style="font-size:1.15rem; color:#fff;">DG</strong>
         <img id="userImage" src="" alt="Profile" style="width:100%; height:100%; object-fit:cover; display:none;">
       </div>
       <div class="sidebar-username" id="userName" title="">...</div>
@@ -279,7 +271,7 @@
   <!-- Profile Settings Modal -->
   <div class="modal fade" id="profileModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
-      <div class="modal-content text-dark">
+      <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title" data-i18n="profile.edit_title">Editar Perfil</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -625,6 +617,47 @@
     });
   </script>
 
+  <script>
+    // Tema: automático (sigue al sistema) → claro → oscuro. Se guarda por navegador.
+    const THEME_ICONS = { auto: 'bi-circle-half', light: 'bi-sun', dark: 'bi-moon-stars' };
+
+    function currentThemePref() {
+      return document.documentElement.getAttribute('data-theme-pref') || 'auto';
+    }
+
+    function applyThemePref(pref) {
+      const dark = pref === 'dark' ||
+        (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      const root = document.documentElement;
+      const before = root.getAttribute('data-bs-theme');
+      root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      root.setAttribute('data-theme-pref', pref);
+      const icon = document.getElementById('themeToggleIcon');
+      if (icon) icon.className = 'bi ' + THEME_ICONS[pref];
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn && typeof t === 'function') {
+        const label = `${t('theme.label')}: ${t('theme.' + pref)}`;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+      }
+      if (before !== root.getAttribute('data-bs-theme')) {
+        document.dispatchEvent(new CustomEvent('themechange', { detail: { dark } }));
+      }
+    }
+
+    function cycleThemePref() {
+      const order = ['auto', 'light', 'dark'];
+      const next = order[(order.indexOf(currentThemePref()) + 1) % order.length];
+      try { localStorage.setItem('theme_pref', next); } catch (e) { /* sin almacenamiento */ }
+      applyThemePref(next);
+    }
+
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (currentThemePref() === 'auto') applyThemePref('auto');
+    });
+    document.addEventListener('langchange', () => applyThemePref(currentThemePref()));
+    applyThemePref(currentThemePref());
+  </script>
 </body>
 
 </html>

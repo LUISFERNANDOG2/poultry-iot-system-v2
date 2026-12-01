@@ -114,11 +114,23 @@ database (a past migration passed with mocks and failed in production).
 
 - Effective temperature is not computed. Air velocity is shown on its own
   until the farm confirms which index or table it uses.
-- Air velocity is behind a dashboard toggle because not every node has an
-  anemometer.
+- Each user chooses which variables the dashboard shows ("Variables visibles":
+  cards and charts). It is display only: readings are still stored and alerts
+  still fire for hidden variables. The choice is kept in the browser per
+  username (`dashboard_visible_vars:<user>`); air velocity starts hidden
+  because not every node has an anemometer.
+- Sensor cards sit in an equal-column grid whose column count depends on the
+  visible cards and the width (`layoutSensorGrid()`), never on the values.
 - Oxygen is the one variable whose risk is LOW (`UMBRAL_LOWER_IS_WORSE` in the
   API): its thresholds descend (medio > alto > grave, defaults 19.5/19/18 %
   vol.) and alert at or below them. `GET /api/umbrales` returns `direccion`
   (`sube`/`baja`); every UI that evaluates thresholds must honour it.
+- Design system in `dashboard_avicola/static/css/theme.css`: color tokens for
+  light and dark (`<html data-bs-theme>`, set before paint by an inline script;
+  preference `theme_pref` = auto/light/dark per browser). "Color is earned":
+  in-range values are neutral; only caution / danger / critical (medio / alto /
+  grave) get the reserved status colors, always with icon + text. Use the
+  `--c-*` / `--s-*` tokens, never hard-coded hex, so dark mode keeps working.
+  Fonts are vendored (Inter, Barlow Semi Condensed; CSP `font-src 'self'`).
 - The dashboard shows gas values in ppm as stored; there is no client-side
   sensor calibration in the live cards.
