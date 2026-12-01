@@ -51,8 +51,8 @@
           <option value="all" selected>Todos los parámetros</option>
           <option value="temperature">Temperatura</option>
           <option value="humidity">Humedad</option>
-          <option value="nh3">NH3</option>
-          <option value="co2">CO2</option>
+          <option value="nh3">Amoniaco</option>
+          <option value="co2">CO₂</option>
           <option value="oxygen">Oxígeno</option>
         </select>
       </div>
@@ -134,8 +134,8 @@
             <th style="cursor:pointer;" onclick="sortTable('house')"><span data-i18n="historical.col_module">Módulo</span> <span id="sort-house">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('temperature')"><span data-i18n="historical.col_temp">Temperatura (°C)</span> <span id="sort-temperature">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('humidity')"><span data-i18n="historical.col_hum">Humedad (%)</span> <span id="sort-humidity">↕</span></th>
-            <th style="cursor:pointer;" onclick="sortTable('nh3')"><span data-i18n="historical.col_nh3">NH3 (ppm)</span> <span id="sort-nh3">↕</span></th>
-            <th style="cursor:pointer;" onclick="sortTable('co2')"><span data-i18n="historical.col_co2">CO2 (ppm)</span> <span id="sort-co2">↕</span></th>
+            <th style="cursor:pointer;" onclick="sortTable('nh3')"><span data-i18n="historical.col_nh3">Amoniaco (ppm)</span> <span id="sort-nh3">↕</span></th>
+            <th style="cursor:pointer;" onclick="sortTable('co2')"><span data-i18n="historical.col_co2">CO₂ (ppm)</span> <span id="sort-co2">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('co')"><span data-i18n="historical.col_co">CO (ppm)</span> <span id="sort-co">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('oxygen')"><span data-i18n="historical.col_oxygen">Oxígeno (% vol.)</span> <span id="sort-oxygen">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('air_velocity')"><span data-i18n="historical.col_air_velocity">Velocidad del aire (m/s)</span> <span id="sort-air_velocity">↕</span></th>
@@ -173,8 +173,8 @@
         <div class="btn-group btn-group-sm" role="group">
           <button type="button" class="btn btn-outline-primary active" data-param="temperature" onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_temp">Temperatura</button>
           <button type="button" class="btn btn-outline-primary" data-param="humidity"    onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_hum">Humedad</button>
-          <button type="button" class="btn btn-outline-primary" data-param="nh3"         onclick="switchChart(this.dataset.param)">NH3</button>
-          <button type="button" class="btn btn-outline-primary" data-param="co2"         onclick="switchChart(this.dataset.param)">CO2</button>
+          <button type="button" class="btn btn-outline-primary" data-param="nh3"         onclick="switchChart(this.dataset.param)" data-i18n="dashboard.card_ammonia">Amoniaco</button>
+          <button type="button" class="btn btn-outline-primary" data-param="co2"         onclick="switchChart(this.dataset.param)" data-i18n="dashboard.card_co2">CO₂</button>
           <button type="button" class="btn btn-outline-primary" data-param="co"          onclick="switchChart(this.dataset.param)">CO</button>
           <button type="button" class="btn btn-outline-primary" data-param="oxygen"      onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_oxygen">Oxígeno</button>
           <button type="button" class="btn btn-outline-primary" data-param="air_velocity" onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_air_velocity">Velocidad del aire</button>
@@ -320,10 +320,10 @@
       <td>${row.house}</td>
       <td class="${row.temperature != null ? getCellClass('temperatura', row.temperature) : 'status-empty'}">${row.temperature != null ? row.temperature.toFixed(1) : '-'}</td>
       <td class="${row.humidity != null ? getCellClass('humedad', row.humidity) : 'status-empty'}">${row.humidity != null ? row.humidity.toFixed(1) : '-'}</td>
-      <td class="${row.nh3 != null ? getCellClass('amoniaco', row.nh3) : 'status-empty'}">${row.nh3 != null ? row.nh3.toFixed(2) : '-'}</td>
+      <td class="${row.nh3 != null ? getCellClass('amoniaco', row.nh3) : 'status-empty'}">${row.nh3 != null ? row.nh3.toFixed(1) : '-'}</td>
       <td class="${row.co2 != null ? getCellClass('co2', row.co2) : 'status-empty'}">${row.co2 != null ? row.co2.toFixed(0) : '-'}</td>
-      <td class="${row.co != null ? getCellClass('co', row.co) : 'status-empty'}">${row.co != null ? row.co.toFixed(2) : '-'}</td>
-      <td class="${row.oxygen != null ? getCellClass('oxigeno', row.oxygen) : 'status-empty'}">${row.oxygen != null ? row.oxygen.toFixed(2) : '-'}</td>
+      <td class="${row.co != null ? getCellClass('co', row.co) : 'status-empty'}">${row.co != null ? row.co.toFixed(1) : '-'}</td>
+      <td class="${row.oxygen != null ? getCellClass('oxigeno', row.oxygen) : 'status-empty'}">${row.oxygen != null ? row.oxygen.toFixed(1) : '-'}</td>
       <td class="${row.air_velocity != null ? 'status-normal' : 'status-empty'}">${row.air_velocity != null ? row.air_velocity.toFixed(1) : '-'}</td>
     </tr>
   `).join('');
