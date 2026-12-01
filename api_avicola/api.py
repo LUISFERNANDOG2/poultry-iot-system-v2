@@ -490,6 +490,8 @@ class User(db.Model):
     avatar_updated_at = db.Column(db.DateTime)
     password_changed_at = db.Column(db.DateTime)
     last_login_at = db.Column(db.DateTime)
+    # Una cuenta desactivada no inicia sesión ni usa tokens ya emitidos.
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -577,6 +579,7 @@ def serialize_user(user):
         "mfa_last_verified_at": utc_iso(user.mfa_last_verified_at),
         "password_changed_at": utc_iso(user.password_changed_at),
         "last_login_at": utc_iso(user.last_login_at),
+        "is_active": user.is_active is not False,
     }
 
 
@@ -653,7 +656,10 @@ def get_dashboard_proxy_user():
     if user_id <= 0:
         return None
 
-    return User.query.get(user_id)
+    user = db.session.get(User, user_id)
+    if user is not None and user.is_active is False:
+        return None
+    return user
 
 
 def request_audit_source_ip():
@@ -694,6 +700,11 @@ def get_current_user_from_token():
         if payload.get("type") != ACCESS_TOKEN_TYPE:
             return None, (jsonify({
                 "error": "Token de acceso inválido."
+            }), 401)
+
+        if user.is_active is False:
+            return None, (jsonify({
+                "error": "Cuenta desactivada."
             }), 401)
 
         if int(payload.get("sep", 0)) != int(user.session_epoch or 0):
@@ -2041,6 +2052,20 @@ def login_user():
         if user and user.check_password(password):
             migrate_user_password_hash_if_needed(user, password, source_ip)
 
+            if user.is_active is False:
+                record_security_event(
+                    event_type="login_blocked",
+                    severity="warning",
+                    source="api",
+                    source_ip=source_ip,
+                    actor_username=user.username,
+                    user_id=user.id,
+                    reason="account_disabled",
+                )
+                return jsonify({
+                    "error": "Cuenta desactivada. Contacta a un administrador."
+                }), 403
+
             if user_requires_mfa(user):
                 setup_required = not bool(user.mfa_enabled)
 
@@ -2188,7 +2213,7 @@ def verify_mfa_challenge():
             .with_for_update()
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
-        if not user or not user_requires_mfa(user):
+        if not user or not user_requires_mfa(user) or user.is_active is False:
             return jsonify({"error": "Reto MFA inválido."}), 401
 
         provided_state = str(challenge.get("challenge_state", ""))
@@ -2748,6 +2773,156 @@ def own_account_activity(user_id):
         'source_ip': e.source_ip,
         'created_at': utc_iso(e.created_at),
     } for e in events])
+
+
+# ---------------------------------------------------------------------------
+# Administración de usuarios (solo admin; cada acción queda auditada)
+# ---------------------------------------------------------------------------
+USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{3,80}")
+
+
+def generate_temporary_password():
+    """Contraseña temporal legible (sin 0/O/1/l), 16 caracteres."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(16))
+
+
+def serialize_user_admin(user):
+    data = serialize_user(user)
+    data["mfa_required"] = normalize_role(user.role) == "admin"
+    return data
+
+
+def admin_target_or_error(user_id, allow_self=False):
+    """(usuario, None) o (None, respuesta de error) para acciones de admin."""
+    actor = request.current_user
+    if not allow_self and actor.id == user_id:
+        return None, (jsonify({'error': 'Esta acción no se puede aplicar a tu propia cuenta.'}), 400)
+    user = db.session.get(User, user_id)
+    if not user:
+        return None, (jsonify({'error': 'Usuario no encontrado.'}), 404)
+    return user, None
+
+
+@app.route('/api/users', methods=['GET'])
+@auth_required(roles=["admin"])
+def list_users():
+    users = User.query.order_by(db.func.lower(User.username)).all()
+    return jsonify([serialize_user_admin(u) for u in users])
+
+
+@app.route('/api/users', methods=['POST'])
+@limiter.limit("30 per hour")
+@auth_required(roles=["admin"])
+def create_user_admin():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON inválido o ausente.'}), 400
+    username = str(data.get('username', '')).strip()
+    full_name = str(data.get('full_name', '')).strip()
+    email = str(data.get('email', '') or '').strip()
+    role = canonicalize_role(str(data.get('role') or ''), default=None)
+
+    if not USERNAME_PATTERN.fullmatch(username):
+        return jsonify({'error': 'El usuario debe tener de 3 a 80 caracteres: letras, números, punto, guion o guion bajo.'}), 400
+    if role not in CANONICAL_ROLES:
+        return jsonify({'error': 'Rol inválido.'}), 400
+    if len(full_name) > 120:
+        return jsonify({'error': 'El nombre excede la longitud permitida.'}), 400
+    if email and (len(email) > 254 or not EMAIL_PATTERN.fullmatch(email)):
+        return jsonify({'error': 'El correo no tiene un formato válido.'}), 400
+    if User.query.filter(db.func.lower(User.username) == username.casefold()).first():
+        return jsonify({'error': 'Ese usuario ya existe.'}), 409
+
+    password = generate_temporary_password()
+    try:
+        user = User(
+            username=username,
+            full_name=full_name or username,
+            role=role,
+            email=email or None,
+            initials=(full_name or username)[:2].upper(),
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=user_create_failed')
+        return jsonify({'error': 'Error interno al crear el usuario.'}), 500
+
+    record_privileged_action(
+        action='user_created', resource_type='user', resource_id=user.id,
+        changed_fields=['username', 'role'], target_username=safe_log_value(username, limit=80),
+        target_role=role,
+    )
+    # La contraseña temporal se devuelve una sola vez; no se guarda en claro.
+    return jsonify({'user': serialize_user_admin(user), 'temporary_password': password}), 201
+
+
+@app.route('/api/user/<int:user_id>/status', methods=['PUT'])
+@auth_required(roles=["admin"])
+def set_user_active(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('active'), bool):
+        return jsonify({'error': 'Indica "active": true o false.'}), 400
+    active = data['active']
+    if user.is_active is not False and active:
+        return jsonify({'msg': 'Sin cambios.', 'user': serialize_user_admin(user)})
+    if user.is_active is False and not active:
+        return jsonify({'msg': 'Sin cambios.', 'user': serialize_user_admin(user)})
+    user.is_active = active
+    if not active:
+        user.session_epoch = (user.session_epoch or 0) + 1   # cierra sus sesiones
+    db.session.commit()
+    record_privileged_action(
+        action='user_activated' if active else 'user_deactivated', resource_type='user',
+        resource_id=user.id, changed_fields=['is_active'],
+        target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Cuenta actualizada.', 'user': serialize_user_admin(user)})
+
+
+@app.route('/api/user/<int:user_id>/reset-password', methods=['POST'])
+@limiter.limit("20 per hour")
+@auth_required(roles=["admin"])
+def admin_reset_password(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    password = generate_temporary_password()
+    user.set_password(password)
+    user.password_changed_at = None   # pendiente de que el usuario elija la suya
+    user.session_epoch = (user.session_epoch or 0) + 1
+    db.session.commit()
+    record_privileged_action(
+        action='user_password_reset', resource_type='user', resource_id=user.id,
+        changed_fields=['password'], target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Contraseña restablecida.', 'temporary_password': password})
+
+
+@app.route('/api/user/<int:user_id>/reset-mfa', methods=['POST'])
+@limiter.limit("20 per hour")
+@auth_required(roles=["admin"])
+def admin_reset_mfa(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    user.mfa_enabled = False
+    user.mfa_secret_encrypted = None
+    user.mfa_enrolled_at = None
+    user.mfa_last_verified_at = None
+    user.session_epoch = (user.session_epoch or 0) + 1
+    db.session.commit()
+    record_privileged_action(
+        action='user_mfa_reset', resource_type='user', resource_id=user.id,
+        changed_fields=['mfa'], target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Verificación en dos pasos restablecida.', 'user': serialize_user_admin(user)})
 
 
 

@@ -764,3 +764,66 @@
 .crop-stage canvas:active { cursor: grabbing; }
 .crop-zoom { display: flex; align-items: center; gap: 10px; color: var(--c-ink-2); }
 
+/* ----- Usuarios ----- */
+.users-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.users-toolbar .form-select { width: auto; min-width: 160px; }
+.users-search { position: relative; flex: 1; min-width: 220px; }
+.users-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--c-ink-3); font-size: 0.85rem; }
+.users-search .form-control { padding-left: 32px; }
+.users-table th {
+  font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--c-ink-3); background: var(--c-surface-2); border-bottom: 1px solid var(--c-line);
+  padding: 10px 14px; white-space: nowrap;
+}
+.users-table td { padding: 12px 14px; vertical-align: middle; border-bottom: 1px solid var(--c-line); color: var(--c-ink); background: var(--c-surface); }
+.users-table tbody tr:last-child td { border-bottom: 0; }
+.users-table tr.is-inactive .user-cell { opacity: 0.6; }
+.user-cell { display: flex; align-items: center; gap: 12px; min-width: 220px; }
+.user-cell-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-cell-sub { font-size: 0.8rem; color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-chip {
+  display: inline-block; padding: 2px 10px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600;
+  border: 1px solid var(--c-line); color: var(--c-ink-2); background: var(--c-surface-2);
+}
+.role-chip.role-admin { background: var(--c-accent-soft); color: var(--c-accent); border-color: transparent; }
+.users-self { font-size: 0.78rem; color: var(--c-ink-3); }
+.btn-icon { width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--c-ink-2); border: 1px solid transparent; }
+.btn-icon:hover, .btn-icon[aria-expanded="true"] { background: var(--c-surface-2); border-color: var(--c-line); color: var(--c-ink); }
+.users-menu { border: 1px solid var(--c-line); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 6px; background: var(--c-surface); }
+.users-menu .dropdown-item { display: flex; align-items: center; gap: 10px; border-radius: 6px; padding: 7px 10px; font-size: 0.86rem; color: var(--c-ink); }
+.users-menu .dropdown-item i { width: 16px; color: var(--c-ink-2); }
+.users-menu .dropdown-item.text-danger, .users-menu .dropdown-item.text-danger i { color: var(--s-crit-ink) !important; }
+.users-menu .dropdown-item:hover { background: var(--c-surface-2); }
+.users-menu .dropdown-divider { border-color: var(--c-line); }
+
+.role-options { display: flex; flex-direction: column; gap: 8px; }
+.role-option {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 14px; border: 1px solid var(--c-line); border-radius: 10px; cursor: pointer;
+}
+.role-option:hover { background: var(--c-surface-2); }
+.role-option:has(input:checked) { border-color: var(--c-accent); background: var(--c-accent-soft); }
+.role-option input { margin-top: 4px; accent-color: var(--c-accent); }
+.role-option-body { display: flex; flex-direction: column; }
+.role-option-title { font-weight: 600; color: var(--c-ink); }
+.role-option-desc { font-size: 0.82rem; color: var(--c-ink-2); }
+
+.confirm-body { text-align: center; padding: 28px 24px 12px; }
+.confirm-icon {
+  width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 1.4rem;
+  background: var(--c-accent-soft); color: var(--c-accent);
+}
+.confirm-icon.is-danger { background: var(--s-crit-bg); color: var(--s-crit-ink); }
+.secret-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--c-surface-2); border: 1px solid var(--c-line);
+}
+.secret-box code { font-size: 1.1rem; color: var(--c-ink); letter-spacing: 0.04em; word-break: break-all; }
+.secret-warning { margin: 12px 0 0; font-size: 0.82rem; color: var(--s-warn-ink); }
+
+/* <legend> con apariencia de etiqueta normal (grupos de opciones en formularios). */
+legend.form-label { font-size: 1rem; margin-bottom: 0.5rem; }
+

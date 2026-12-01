@@ -264,6 +264,9 @@
       <a href="/historical" class="sidebar-link {% if active=='historical' %}active{% endif %}"><i class="bi bi-clock-history me-2"></i><span data-i18n="nav.historical">Datos Históricos</span></a>
       <a href="/alerts" class="sidebar-link {% if active=='alerts' %}active{% endif %}"><i class="bi bi-exclamation-triangle me-2"></i><span data-i18n="nav.alerts">Alertas</span></a>
       <a href="/devices" class="sidebar-link {% if active=='devices' %}active{% endif %}"><i class="bi bi-house-door me-2"></i><span data-i18n="nav.devices">Naves y Módulos</span></a>
+      {% if user_data and user_data.permissions.manage_users %}
+      <a href="/users" class="sidebar-link {% if active=='users' %}active{% endif %}"><i class="bi bi-people me-2"></i><span data-i18n="nav.users">Usuarios</span></a>
+      {% endif %}
       {% if user_data and user_data.permissions.view_security_events %}
       <a href="/security-events" class="sidebar-link {% if active=='security_events' %}active{% endif %}"><i class="bi bi-shield-exclamation me-2"></i><span data-i18n="nav.security_events">Eventos de seguridad</span></a>
       {% endif %}

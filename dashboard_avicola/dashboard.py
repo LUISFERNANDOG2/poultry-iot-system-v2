@@ -132,6 +132,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": True,
         "assign_modules": True,
         "view_security_events": True,
+        "manage_users": True,
     },
     "operador": {
         "update_thresholds": True,
@@ -140,6 +141,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": False,
         "assign_modules": True,
         "view_security_events": True,
+        "manage_users": False,
     },
     "visor": {
         "update_thresholds": False,
@@ -148,6 +150,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": False,
         "assign_modules": False,
         "view_security_events": False,
+        "manage_users": False,
     },
 }
 
@@ -241,6 +244,9 @@ class User(UserMixin, db.Model):
     phone = db.Column(db.String(32))
     password_changed_at = db.Column(db.DateTime)
     last_login_at = db.Column(db.DateTime)
+    # Sustituye la propiedad is_active de UserMixin: Flask-Login no inicia
+    # sesión con cuentas desactivadas (migración 010).
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -372,6 +378,9 @@ def load_user(user_id):
 
     # Una cookie emitida antes del ultimo logout ya no carga al usuario.
     if user is None or str(user.session_epoch or 0) != raw_epoch:
+        return None
+
+    if user.is_active is False:
         return None
 
     return user
@@ -923,6 +932,49 @@ def proxy_user(user_id):
         return _dashboard_internal_error()
 
 
+# ----- Usuarios (solo admin; la API vuelve a comprobar el rol y audita) -----
+def _proxy_admin(method, path, with_body=False):
+    try:
+        r = requests.request(
+            method,
+            f'{_api_url()}{path}',
+            json=request.get_json(silent=True) if with_body else None,
+            headers=_dashboard_proxy_headers(),
+            timeout=10,
+        )
+        response = _proxy_json_response(r)
+        # Las contraseñas temporales nunca deben quedar en una caché.
+        resp = app.make_response(response)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/users', methods=['GET', 'POST'])
+@dashboard_roles_required('admin')
+def proxy_users():
+    return _proxy_admin(request.method, '/api/users', with_body=request.method == 'POST')
+
+
+@app.route('/api/user/<int:user_id>/status', methods=['PUT'])
+@dashboard_roles_required('admin')
+def proxy_user_status(user_id):
+    return _proxy_admin('PUT', f'/api/user/{user_id}/status', with_body=True)
+
+
+@app.route('/api/user/<int:user_id>/reset-password', methods=['POST'])
+@dashboard_roles_required('admin')
+def proxy_user_reset_password(user_id):
+    return _proxy_admin('POST', f'/api/user/{user_id}/reset-password')
+
+
+@app.route('/api/user/<int:user_id>/reset-mfa', methods=['POST'])
+@dashboard_roles_required('admin')
+def proxy_user_reset_mfa(user_id):
+    return _proxy_admin('POST', f'/api/user/{user_id}/reset-mfa')
+
+
 # ----- Mi cuenta: foto, contraseña y actividad (la API valida y audita) -----
 @app.route('/api/user/<int:user_id>/avatar', methods=['GET', 'PUT', 'DELETE'])
 @login_required
@@ -1304,6 +1356,16 @@ def security_events():
     return render_template(
         'security_events.html',
         active='security_events',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
+@app.route('/users')
+@dashboard_roles_required('admin')
+def users_page():
+    return render_template(
+        'users.html',
+        active='users',
         user_data=serialize_dashboard_user(current_user),
     )
 
