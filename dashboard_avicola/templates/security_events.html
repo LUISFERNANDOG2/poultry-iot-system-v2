@@ -101,7 +101,7 @@ function formatEventDate(value) {
   if (!value) return '—';
   const normalized = /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`;
   const date = new Date(normalized);
-  return Number.isNaN(date.getTime()) ? securityEsc(value) : securityEsc(date.toLocaleString());
+  return Number.isNaN(date.getTime()) ? securityEsc(value) : securityEsc(formatDateTime(date));
 }
 
 function renderSecurityEvents() {

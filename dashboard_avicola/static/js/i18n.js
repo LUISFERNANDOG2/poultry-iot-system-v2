@@ -793,6 +793,20 @@
     return key;
   };
 
+  // Formato único de fecha y hora en todo el sistema: dd/mm/aaaa HH:mm:ss
+  // (24 h, sin a.m./p.m.), igual en español e inglés para que una fecha se
+  // lea siempre igual en tablas, tarjetas y exportaciones.
+  window.formatDateTime = function (value, opts) {
+    const o = Object.assign({ date: true, time: true, seconds: true }, opts);
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = n => String(n).padStart(2, '0');
+    const parts = [];
+    if (o.date) parts.push(`${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`);
+    if (o.time) parts.push(`${p(d.getHours())}:${p(d.getMinutes())}` + (o.seconds ? `:${p(d.getSeconds())}` : ''));
+    return parts.join(' ');
+  };
+
   window.applyLanguage = function (lang) {
     if (!TRANSLATIONS[lang]) return;
     window.currentLang = lang;

@@ -467,7 +467,7 @@ const thresholdLinesPlugin = {
 const emptyStatePlugin = {
   id: 'emptyState',
   afterDraw(chart) {
-    const hasData = chart.data.datasets[0].data.some(v => v !== null && v !== undefined);
+    const hasData = chart.data.datasets[0].data.some(p => p && p.y !== null && p.y !== undefined);
     if (hasData) return;
     const { ctx, chartArea: { left, right, top, bottom } } = chart;
     ctx.save();
@@ -577,7 +577,12 @@ function initChart(ctx, label, thresholdVariable) {
         borderWidth: 2,
         fill: false,
         tension: 0.25,
-        pointRadius: 0,
+        // Un punto sin vecinos (tramo corto entre huecos) se dibuja como punto.
+        pointRadius: ctx => {
+          const d = ctx.dataset.data, i = ctx.dataIndex;
+          const has = j => d[j] && d[j].y !== null && d[j].y !== undefined;
+          return has(i) && !has(i - 1) && !has(i + 1) ? 3 : 0;
+        },
         pointHoverRadius: 4,
         pointHoverBorderWidth: 2,
         spanGaps: false,
@@ -606,10 +611,10 @@ function initChart(ctx, label, thresholdVariable) {
         x: {
           type: 'time',
           time: {
-            tooltipFormat: 'dd/MM/yyyy HH:mm',
+            tooltipFormat: 'dd/MM/yyyy HH:mm:ss',
             displayFormats: {
               minute: 'HH:mm',
-              hour:   'd MMM, HH:mm',
+              hour:   'HH:mm',   // el día se muestra en la marca mayor (cambio de día)
               day:    'd MMM',
               week:   'd MMM',
               month:  'MMM yyyy',
@@ -617,7 +622,7 @@ function initChart(ctx, label, thresholdVariable) {
           },
           adapters: { date: { locale: 'es' } },
           bounds: 'data',
-          ticks: { maxRotation: 0, autoSkipPadding: 18 },
+          ticks: { maxRotation: 0, autoSkipPadding: 24, align: 'inner', maxTicksLimit: 6, includeBounds: false, major: { enabled: true } },
           grid: {},
         },
         y: {
@@ -681,66 +686,53 @@ function getRangeFromUI() {
   return ms ? { min: new Date(now - ms), max: now } : null;
 }
 
-function updateChart(chart, labels, data) {
+function updateChart(chart, timestamps, data) {
   if (!chart) return;
 
-  const safeLabels = [];
-  const safeValues = [];
-  const safeTimes = [];
-
-  (labels || []).forEach((timestamp, index) => {
+  const points = [];
+  (timestamps || []).forEach((timestamp, index) => {
     const rawValue = (data || [])[index];
-
-    if (
-      rawValue === null ||
-      rawValue === undefined ||
-      rawValue === ""
-    ) {
-      return;
-    }
-
+    if (rawValue === null || rawValue === undefined || rawValue === "") return;
     const value = Number(rawValue);
     const date = parseTimestamp(timestamp);
-
-    if (!Number.isFinite(value) || Number.isNaN(date.getTime())) {
-      return;
-    }
-
-    safeLabels.push(
-      date.toLocaleTimeString("es-MX", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    );
-    safeValues.push(value);
-    safeTimes.push(date.getTime());
+    if (!Number.isFinite(value) || Number.isNaN(date.getTime())) return;
+    points.push({ x: date.getTime(), y: value });
   });
-
-  chart.options.scales.x.type = "category";
-  chart.options.scales.x.min = undefined;
-  chart.options.scales.x.max = undefined;
+  points.sort((a, b) => a.x - b.x);
 
   // Si entre dos lecturas pasa mucho más tiempo que el intervalo habitual
-  // (nodo apagado, sin red), se inserta un hueco para no dibujar una recta
-  // que sugiera datos que nunca existieron.
-  const gapLabels = [];
-  const gapValues = [];
-  const times = safeTimes;
-  const steps = times.slice(1).map((time, i) => time - times[i]).filter(d => d > 0).sort((a, b) => a - b);
+  // (nodo apagado, sin red), se inserta un punto nulo para cortar la línea
+  // y no dibujar una recta que sugiera datos que nunca existieron.
+  const steps = points.slice(1).map((p, i) => p.x - points[i].x).filter(d => d > 0).sort((a, b) => a - b);
   const typicalStep = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
   const gapAfter = Math.max(typicalStep * 6, 120000);
-  safeLabels.forEach((label, i) => {
-    if (i > 0 && times[i] - times[i - 1] > gapAfter) {
-      gapLabels.push('');
-      gapValues.push(null);
+  const series = [];
+  points.forEach((p, i) => {
+    if (i > 0 && p.x - points[i - 1].x > gapAfter) {
+      series.push({ x: points[i - 1].x + 1, y: null });
     }
-    gapLabels.push(label);
-    gapValues.push(safeValues[i]);
+    series.push(p);
   });
 
-  chart.data.labels = gapLabels;
-  chart.data.datasets[0].data = gapValues;
+  // Eje de tiempo real: un hueco de 2 h ocupa el espacio de 2 h. Empieza en
+  // la primera lectura (si el módulo lleva menos tiempo que el rango, los
+  // datos no quedan apretados en la orilla) y termina en "ahora", así se ve
+  // si el módulo dejó de enviar.
+  const x = chart.options.scales.x;
+  const range = getRangeFromUI();
+  x.type = 'time';
+  if (range) {
+    const first = points.length ? points[0].x : range.min.getTime();
+    x.min = Math.max(range.min.getTime(), first);
+    x.max = range.max.getTime();
+  } else {
+    x.min = undefined;
+    x.max = undefined;
+  }
+  x.adapters.date.locale = window.currentLang === 'en' ? 'en' : 'es';
+
+  chart.data.labels = [];
+  chart.data.datasets[0].data = series;
   chart.update("none");
 }
 
@@ -1056,14 +1048,8 @@ async function updateLiveData() {
       lastRealUpdate = lastTs;
       applyCardStates();
 
-      const dateStr = lastTs.toLocaleDateString('es-MX', {
-        year: 'numeric', month: '2-digit', day: '2-digit'
-      });
-      const timeStr = lastTs.toLocaleTimeString('es-MX', {
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-      });
-
-      document.getElementById('lastUpdate').textContent = `${dateStr} ${timeStr}`;
+      const lastUpdateEl = document.getElementById('lastUpdate');
+      if (lastUpdateEl) lastUpdateEl.textContent = formatDateTime(lastTs);
     }
   } catch (err) {
     console.error('Error actualizando live data:', err);
@@ -1097,7 +1083,7 @@ setInterval(() => {
   if (dot) dot.className = `live-dot ${dotClass}`;
   if (timeAgoEl) {
     timeAgoEl.textContent = lastRealUpdate
-      ? lastRealUpdate.toLocaleTimeString(window.currentLang === 'en' ? 'en-US' : 'es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      ? formatDateTime(lastRealUpdate, { date: false })
       : '';
   }
   // Re-evalúa estados cuando los datos envejecen aunque no lleguen lecturas.

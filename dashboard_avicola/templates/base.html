@@ -212,10 +212,13 @@
       <h5 class="topbar-subtitle d-none d-lg-block" data-i18n="app.title_short">Monitoreo avícola</h5>
     </div>
     <div class="d-flex align-items-center gap-2">
+      {% if active == 'dashboard' %}
+      {# Solo el tablero tiene datos en vivo; en otras páginas sería la hora de carga. #}
       <span class="d-none d-lg-inline topbar-meta">
         <span data-i18n="app.last_update">Última actualización:</span>
         <strong id="lastUpdate" class="ms-1">--</strong>
       </span>
+      {% endif %}
       <button class="lang-pill" onclick="toggleLanguage()" id="langToggleBtn" title="Cambiar idioma">ES&nbsp;<span style="opacity:.4;">|</span>&nbsp;EN</button>
       <button class="theme-toggle" id="themeToggleBtn" type="button" onclick="cycleThemePref()"
               data-i18n-title="theme.toggle" title="Tema" aria-label="Tema">
@@ -338,7 +341,6 @@
       return window.dashboardPermissions[permission] === true;
     };
 
-    document.getElementById("lastUpdate").innerText = new Date().toLocaleString();
     const overlay = document.getElementById('overlay');
 
     function isMobile() {
@@ -492,7 +494,7 @@
       if (user.mfa_last_verified_at) {
         const verifiedAt = new Date(user.mfa_last_verified_at);
         if (!Number.isNaN(verifiedAt.getTime())) {
-          detail.textContent += ` ${t('profile.mfa_last_verified')} ${verifiedAt.toLocaleString()}`;
+          detail.textContent += ` ${t('profile.mfa_last_verified')} ${formatDateTime(verifiedAt)}`;
         }
       }
     }
