@@ -1,6 +1,6 @@
 from werkzeug.exceptions import HTTPException
 import click
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +9,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 from functools import wraps
 import hashlib
+from io import BytesIO
 import math
 import os
 import re
@@ -373,6 +374,10 @@ def health_check():
 
 PASSWORD_HASH_METHOD = "scrypt"
 MIN_PASSWORD_LENGTH = 12
+# Validación de forma, no de existencia: basta para detectar errores de
+# captura sin rechazar direcciones válidas poco comunes.
+EMAIL_PATTERN = re.compile(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}")
+PHONE_PATTERN = re.compile(r"[0-9+()\-\s]{7,32}")
 PASSWORD_HASH_SALT_LENGTH = 16
 CURRENT_PASSWORD_HASH_PREFIX = "scrypt:"
 SUPPORTED_PASSWORD_HASH_PREFIXES = ("scrypt:", "pbkdf2:")
@@ -476,6 +481,15 @@ class User(db.Model):
     )
     initials = db.Column(db.String(10))
     profile_image_url = db.Column(db.String(500))
+    email = db.Column(db.String(254))
+    phone = db.Column(db.String(32))
+    # Foto ya procesada (ver process_avatar_image); diferida para no cargar
+    # los bytes en cada consulta de usuario.
+    avatar = db.deferred(db.Column(db.LargeBinary))
+    avatar_mime = db.Column(db.String(32))
+    avatar_updated_at = db.Column(db.DateTime)
+    password_changed_at = db.Column(db.DateTime)
+    last_login_at = db.Column(db.DateTime)
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -556,7 +570,13 @@ def serialize_user(user):
         "role": normalize_role(user.role),
         "initials": user.initials,
         "profile_image_url": user.profile_image_url,
+        "email": user.email,
+        "phone": user.phone,
         "mfa_enabled": bool(user.mfa_enabled),
+        "mfa_enrolled": user.has_complete_mfa_enrollment(),
+        "mfa_last_verified_at": utc_iso(user.mfa_last_verified_at),
+        "password_changed_at": utc_iso(user.password_changed_at),
+        "last_login_at": utc_iso(user.last_login_at),
     }
 
 
@@ -571,6 +591,9 @@ def generate_jwt_token(user, mfa_verified=False):
         "role": normalize_role(user.role),
         "type": ACCESS_TOKEN_TYPE,
         "mfa_verified": bool(mfa_verified),
+        # Época de sesión: cambiar la contraseña la incrementa y revoca los
+        # tokens emitidos antes (igual que las cookies del dashboard).
+        "sep": int(user.session_epoch or 0),
         "iat": now,
         "exp": expires_at,
     }
@@ -671,6 +694,11 @@ def get_current_user_from_token():
         if payload.get("type") != ACCESS_TOKEN_TYPE:
             return None, (jsonify({
                 "error": "Token de acceso inválido."
+            }), 401)
+
+        if int(payload.get("sep", 0)) != int(user.session_epoch or 0):
+            return None, (jsonify({
+                "error": "Sesión revocada. Inicia sesión de nuevo."
             }), 401)
 
         if user_requires_mfa(user):
@@ -1225,6 +1253,22 @@ def build_mfa_challenge_response(
 
 
 def build_authenticated_login_response(user, source_ip, mfa_verified=False):
+    # Último acceso visible en "Mi cuenta". El acceso con MFA ya deja su
+    # propio evento (mfa_login_succeeded); el acceso sin MFA se guarda aquí
+    # para que el usuario vea sus accesos recientes.
+    user.last_login_at = datetime.utcnow()
+    db.session.commit()
+    if not mfa_verified:
+        record_security_event(
+            event_type="login_succeeded",
+            severity="info",
+            source="api",
+            source_ip=source_ip,
+            actor_username=user.username,
+            user_id=user.id,
+            role=normalize_role(user.role),
+        )
+
     access_token = generate_jwt_token(
         user,
         mfa_verified=mfa_verified,
@@ -2369,10 +2413,13 @@ def user_detail(user_id):
                 'error': 'Datos de usuario inválidos'
             }), 400
 
+        # profile_image_url ya no se edita a mano: lo fija la subida de foto
+        # (PUT /api/user/<id>/avatar), así nunca apunta a un sitio externo.
         allowed_fields = {
             'full_name',
             'initials',
-            'profile_image_url',
+            'email',
+            'phone',
             'role',
         }
 
@@ -2387,7 +2434,8 @@ def user_detail(user_id):
         for field, max_length in (
             ('full_name', 120),
             ('initials', 10),
-            ('profile_image_url', 500),
+            ('email', 254),
+            ('phone', 32),
         ):
             if field not in data:
                 continue
@@ -2405,6 +2453,15 @@ def user_detail(user_id):
                 return jsonify({
                     'error': f'El campo {field} excede la longitud permitida.'
                 }), 400
+
+            if field == 'email' and value and not EMAIL_PATTERN.fullmatch(value):
+                return jsonify({'error': 'El correo no tiene un formato válido.'}), 400
+
+            if field == 'phone' and value and not PHONE_PATTERN.fullmatch(value):
+                return jsonify({'error': 'El teléfono solo puede tener números, espacios, +, - y paréntesis.'}), 400
+
+            if field in ('email', 'phone') and not value:
+                value = None
 
             if getattr(user, field) != value:
                 setattr(user, field, value)
@@ -2469,6 +2526,230 @@ def user_detail(user_id):
         return jsonify({
             'error': 'Error interno al actualizar usuario.'
         }), 500
+
+# ---------------------------------------------------------------------------
+# Mi cuenta: foto de perfil, contraseña y actividad reciente
+# ---------------------------------------------------------------------------
+AVATAR_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+AVATAR_MAX_PIXELS = 40_000_000           # evita "bombas" de descompresión
+AVATAR_SIZE_PX = 256
+AVATAR_ALLOWED_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+ACCOUNT_ACTIVITY_EVENTS = (
+    'login_succeeded', 'mfa_login_succeeded', 'mfa_enrollment_completed',
+    'login_failed', 'login_blocked', 'login_lockout_triggered',
+    'mfa_verification_failed', 'mfa_lockout_triggered',
+    'password_changed', 'password_change_failed',
+)
+
+
+class AvatarImageError(ValueError):
+    """La imagen subida no se puede usar como foto de perfil."""
+
+
+def process_avatar_image(raw):
+    """Valida y normaliza una foto: cuadrada, 256 px, JPEG, sin metadatos.
+
+    Se decodifica con Pillow (no se confía en la extensión ni en el
+    Content-Type), se corrige la orientación EXIF, se recorta al centro y se
+    vuelve a codificar desde los píxeles: el archivo guardado no conserva
+    EXIF (GPS, cámara) ni nada que no sea la imagen.
+    """
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(raw)) as probe:
+            if probe.format not in AVATAR_ALLOWED_FORMATS:
+                raise AvatarImageError('Formato no permitido. Usa JPG, PNG o WebP.')
+            width, height = probe.size
+            if width * height > AVATAR_MAX_PIXELS:
+                raise AvatarImageError('La imagen es demasiado grande.')
+            if min(width, height) < 64:
+                raise AvatarImageError('La imagen es demasiado pequeña (mínimo 64 px).')
+            probe.verify()
+
+        with Image.open(BytesIO(raw)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode in ('RGBA', 'LA', 'P'):
+                img = img.convert('RGBA')
+                background = Image.new('RGB', img.size, (255, 255, 255))
+                background.paste(img, mask=img.split()[-1])
+                img = background
+            else:
+                img = img.convert('RGB')
+            img = ImageOps.fit(img, (AVATAR_SIZE_PX, AVATAR_SIZE_PX), method=Image.LANCZOS)
+            out = BytesIO()
+            img.save(out, format='JPEG', quality=88, optimize=True, progressive=True)
+            return out.getvalue()
+    except AvatarImageError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise AvatarImageError('El archivo no es una imagen válida.')
+
+
+def avatar_url_for(user):
+    """URL versionada: cambia con cada foto, así el navegador no usa la vieja."""
+    if not user.avatar_updated_at:
+        return None
+    version = int(user.avatar_updated_at.replace(tzinfo=timezone.utc).timestamp())
+    return f"/api/user/{user.id}/avatar?v={version}"
+
+
+def own_account_or_403(user_id):
+    """El usuario actual, si `user_id` es su propia cuenta; si no, None."""
+    actor = request.current_user
+    return actor if actor.id == user_id else None
+
+
+@app.route('/api/user/<int:user_id>/avatar', methods=['GET'])
+@auth_required()
+def get_user_avatar(user_id):
+    # Cualquier usuario autenticado puede ver fotos (lista de usuarios,
+    # autor de una acción); solo el dueño puede cambiarlas.
+    user = db.session.get(User, user_id)
+    if not user or not user.avatar_updated_at:
+        return jsonify({'error': 'Sin foto de perfil.'}), 404
+    data = db.session.execute(
+        select(User.avatar).where(User.id == user_id)
+    ).scalar_one_or_none()
+    if not data:
+        return jsonify({'error': 'Sin foto de perfil.'}), 404
+    response = Response(data, mimetype=user.avatar_mime or 'image/jpeg')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'"
+    return response
+
+
+@app.route('/api/user/<int:user_id>/avatar', methods=['PUT', 'DELETE'])
+@limiter.limit("20 per hour")
+@auth_required()
+def update_user_avatar(user_id):
+    user = own_account_or_403(user_id)
+    if user is None:
+        return jsonify({'error': 'Solo puedes cambiar tu propia foto.'}), 403
+
+    try:
+        if request.method == 'DELETE':
+            if not user.avatar_updated_at:
+                return jsonify({'msg': 'Sin foto de perfil.', 'profile_image_url': None})
+            user.avatar = None
+            user.avatar_mime = None
+            user.avatar_updated_at = None
+            user.profile_image_url = None
+            db.session.commit()
+            record_privileged_action(
+                action='profile_avatar_removed', resource_type='user',
+                resource_id=user.id, changed_fields=['avatar'],
+            )
+            return jsonify({'msg': 'Foto eliminada.', 'profile_image_url': None})
+
+        if request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES + 4096:
+            return jsonify({'error': 'La imagen pesa más de 5 MB.'}), 413
+        upload = request.files.get('avatar')
+        if upload is None:
+            return jsonify({'error': 'Falta el archivo "avatar".'}), 400
+        raw = upload.stream.read(AVATAR_MAX_UPLOAD_BYTES + 1)
+        if len(raw) > AVATAR_MAX_UPLOAD_BYTES:
+            return jsonify({'error': 'La imagen pesa más de 5 MB.'}), 413
+
+        try:
+            processed = process_avatar_image(raw)
+        except AvatarImageError as exc:
+            return jsonify({'error': str(exc)}), 400
+
+        user.avatar = processed
+        user.avatar_mime = 'image/jpeg'
+        user.avatar_updated_at = datetime.utcnow().replace(microsecond=0)
+        user.profile_image_url = avatar_url_for(user)
+        db.session.commit()
+        record_privileged_action(
+            action='profile_avatar_updated', resource_type='user',
+            resource_id=user.id, changed_fields=['avatar'],
+        )
+        return jsonify({'msg': 'Foto actualizada.', 'profile_image_url': user.profile_image_url})
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=avatar_update_failed user_id=%s', user_id)
+        return jsonify({'error': 'Error interno al guardar la foto.'}), 500
+
+
+@app.route('/api/user/<int:user_id>/password', methods=['PUT'])
+@limiter.limit("5 per 15 minutes")
+@auth_required()
+def change_own_password(user_id):
+    user = own_account_or_403(user_id)
+    if user is None:
+        return jsonify({'error': 'Solo puedes cambiar tu propia contraseña.'}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON inválido o ausente.'}), 400
+    current = data.get('current_password')
+    new = data.get('new_password')
+    if not isinstance(current, str) or not isinstance(new, str) or not current or not new:
+        return jsonify({'error': 'Escribe tu contraseña actual y la nueva.'}), 400
+
+    try:
+        if not user.check_password(current):
+            record_security_event(
+                event_type='password_change_failed', severity='warning', source='api',
+                source_ip=request_audit_source_ip(), actor_username=user.username,
+                user_id=user.id, reason='wrong_current_password',
+            )
+            return jsonify({'error': 'La contraseña actual no es correcta.'}), 400
+        if len(new) < MIN_PASSWORD_LENGTH or new.casefold() == user.username.casefold():
+            return jsonify({
+                'error': f'La contraseña nueva debe tener al menos {MIN_PASSWORD_LENGTH} '
+                         'caracteres y ser distinta del usuario.'
+            }), 400
+        if len(new) > 256:
+            return jsonify({'error': 'La contraseña nueva es demasiado larga.'}), 400
+        if new == current:
+            return jsonify({'error': 'La contraseña nueva debe ser distinta de la actual.'}), 400
+
+        user.set_password(new)
+        user.password_changed_at = datetime.utcnow()
+        # Cierra todas las sesiones abiertas con la contraseña anterior,
+        # incluida la actual: se vuelve a entrar con la nueva.
+        user.session_epoch = (user.session_epoch or 0) + 1
+        db.session.commit()
+        record_security_event(
+            event_type='password_changed', severity='info', source='api',
+            source_ip=request_audit_source_ip(), actor_username=user.username,
+            user_id=user.id,
+        )
+        return jsonify({'msg': 'Contraseña actualizada.', 'reauth_required': True})
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=password_change_failed user_id=%s', user_id)
+        return jsonify({'error': 'Error interno al cambiar la contraseña.'}), 500
+
+
+@app.route('/api/user/<int:user_id>/activity', methods=['GET'])
+@auth_required()
+def own_account_activity(user_id):
+    actor = request.current_user
+    if actor.id != user_id and normalize_role(actor.role) != 'admin':
+        return jsonify({'error': 'Permisos insuficientes.'}), 403
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+    events = (
+        SecurityEvent.query
+        .filter(SecurityEvent.actor_username == user.username)
+        .filter(SecurityEvent.event_type.in_(ACCOUNT_ACTIVITY_EVENTS))
+        .order_by(SecurityEvent.created_at.desc())
+        .limit(15)
+        .all()
+    )
+    return jsonify([{
+        'event_type': e.event_type,
+        'severity': e.severity,
+        'source_ip': e.source_ip,
+        'created_at': utc_iso(e.created_at),
+    } for e in events])
+
+
 
 # Thresholds Endpoints
 @app.route('/api/umbrales', methods=['GET'])

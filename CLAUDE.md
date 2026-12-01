@@ -56,7 +56,7 @@ api_avicola/mqtt_subscriber.py  MQTT → validation → queue → POST /lecturas
 api_avicola/mfa_security.py     TOTP + Fernet-encrypted secrets
 dashboard_avicola/dashboard.py  Dashboard routes and authenticated proxy to the API
 dashboard_avicola/static/js/    dashboard.js (live data, charts, thresholds), i18n.js (ES/EN)
-scripts/migrations/             SQL migrations 001-008, applied manually in order
+scripts/migrations/             SQL migrations 001-009, applied manually in order
 scripts/simulate_raspberry_node.py  MQTTS node simulator used for end-to-end tests
 Pentesting/                     Harness T01-T16 (E0 baseline vs E1 hardened)
 local_tests/                    pytest suite (real SQLite schema, no DB mocks)
