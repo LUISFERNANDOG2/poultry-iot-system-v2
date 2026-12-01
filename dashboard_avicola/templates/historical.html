@@ -174,6 +174,7 @@
         </div>
       </div>
       <canvas id="dataChart"></canvas>
+      <p class="chart-caption" id="chartCaption"></p>
     </div>
   </div>
 </div>
@@ -182,6 +183,7 @@
 
 <script>
   let dataChart;
+  let moduleOrder = [];   // orden fijo de módulos: define el color de cada serie
   let currentPage = 1;
   let pageSize = 50;
   let sortColumn = 'timestamp';
@@ -197,6 +199,7 @@
       if (!res.ok) return;
       const modulos = await res.json();
       const sel = document.getElementById('houseSelect');
+      moduleOrder = modulos.map(m => m.codigo);
       modulos.forEach(m => {
         const opt = document.createElement('option');
         opt.value = m.codigo;
@@ -439,56 +442,168 @@
     }
   }
 
+  // Intervalo de agregación según el tramo visible: hasta 6 h se dibuja cada
+  // lectura; más allá, el promedio por intervalo con una banda mín–máx, para
+  // que 30 días sigan siendo legibles sin perder los picos.
+  const BUCKETS = [
+    { upTo: 6 * 3600e3,       ms: 0 },
+    { upTo: 2 * 86400e3,      ms: 10 * 60e3 },
+    { upTo: 8 * 86400e3,      ms: 3600e3 },
+    { upTo: 32 * 86400e3,     ms: 3 * 3600e3 },
+    { upTo: Infinity,         ms: 12 * 3600e3 },
+  ];
+
+  function seriesColor(module) {
+    const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    let i = moduleOrder.indexOf(module);
+    if (i < 0) i = moduleOrder.length;
+    return i < 4 ? css(`--c-series-${i + 1}`) : css('--c-ink-3');
+  }
+
+  function withAlpha(color, alpha) {
+    const m = /^#([0-9a-f]{6})$/i.exec(color);
+    if (!m) return color;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
+  function bucketLabel(ms) {
+    if (ms >= 3600e3) return `${ms / 3600e3} h`;
+    return `${ms / 60e3} min`;
+  }
+
   function updateChart() {
     // i18n dispara 'langchange' al cargar, antes de que exista la gráfica.
     if (!dataChart) return;
-    const chartData = filteredData.slice(0, 1000).reverse();
 
     const activeBtn = document.querySelector('.btn-group .active');
     const parameter = activeBtn ? (activeBtn.dataset.param || 'temperature') : 'temperature';
-
     const KEYS = ['temperature', 'humidity', 'nh3', 'co2', 'co', 'oxygen', 'air_velocity'];
     const key = KEYS.includes(parameter) ? parameter : 'temperature';
 
-    // Formato {x: Date, y: valor}. Si entre dos lecturas pasa mucho más que el
-    // intervalo habitual, se inserta un hueco para no unir días sin datos.
-    const raw = chartData
-      .filter(r => r[key] != null)
-      .map(r => ({ x: r.timestamp, y: r[key] }))
-      .sort((a, b) => new Date(a.x) - new Date(b.x));
-    const steps = raw.slice(1).map((p, i) => new Date(p.x) - new Date(raw[i].x)).filter(d => d > 0).sort((a, b) => a - b);
-    const gapAfter = Math.max((steps.length ? steps[Math.floor(steps.length / 2)] : 0) * 6, 120000);
-    const points = [];
-    raw.forEach((p, i) => {
-      if (i > 0 && new Date(p.x) - new Date(raw[i - 1].x) > gapAfter) {
-        points.push({ x: new Date((new Date(p.x).getTime() + new Date(raw[i - 1].x).getTime()) / 2), y: null });
-      }
-      points.push(p);
-    });
-
-    // Límites absolutos del eje X según el rango seleccionado
+    // Rango del eje: el elegido, pero empezando en la primera lectura.
     const range = document.getElementById('dateRange').value;
     const now = new Date();
     let xMin, xMax;
-
     if (range === 'custom') {
       const from = document.getElementById('fromDate').value;
       const to   = document.getElementById('toDate').value;
-      if (from) xMin = new Date(from.replace(' ', 'T'));
-      if (to)   xMax = new Date(to.replace(' ', 'T'));
+      if (from) xMin = new Date(from.replace(' ', 'T')).getTime();
+      if (to)   xMax = new Date(to.replace(' ', 'T')).getTime();
     } else {
       const msMap = { '24h': 86400000, '7d': 604800000, '30d': 2592000000, '90d': 7776000000 };
       const ms = msMap[range];
-      if (ms) { xMin = new Date(now - ms); xMax = now; }
+      if (ms) { xMin = now - ms; xMax = now.getTime(); }
     }
 
-    dataChart.data.datasets[0].data = points;
-    const activeLabel = document.querySelector('.btn-group button.active');
-    dataChart.data.datasets[0].label = activeLabel ? activeLabel.textContent.trim() : key;
-    applyHistoricalChartTheme();
+    // Lecturas válidas por módulo, ordenadas en el tiempo.
+    const byModule = new Map();
+    filteredData.forEach(r => {
+      const v = r[key];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return;
+      if (!byModule.has(r.house)) byModule.set(r.house, []);
+      byModule.get(r.house).push({ t: r.timestamp.getTime(), v: Number(v) });
+    });
+    byModule.forEach(list => list.sort((a, b) => a.t - b.t));
+
+    let firstT = Infinity, lastT = -Infinity;
+    byModule.forEach(list => {
+      if (list.length) { firstT = Math.min(firstT, list[0].t); lastT = Math.max(lastT, list[list.length - 1].t); }
+    });
+    if (xMin !== undefined && Number.isFinite(firstT)) xMin = Math.max(xMin, firstT);
+    const span = (xMax ?? lastT) - (xMin ?? firstT);
+    const bucketMs = Number.isFinite(span) ? BUCKETS.find(b => span <= b.upTo).ms : 0;
+
+    const modules = [...byModule.keys()].sort((a, b) => {
+      const ia = moduleOrder.indexOf(a), ib = moduleOrder.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a).localeCompare(String(b));
+    });
+    const showBand = bucketMs > 0 && modules.length === 1;
+    const datasets = [];
+
+    modules.forEach(module => {
+      const list = byModule.get(module);
+      let pts;
+      if (bucketMs === 0) {
+        pts = list.map(p => ({ x: p.t, y: p.v }));
+      } else {
+        const buckets = new Map();
+        list.forEach(p => {
+          const k = Math.floor(p.t / bucketMs) * bucketMs;
+          const b = buckets.get(k) || { sum: 0, n: 0, min: Infinity, max: -Infinity };
+          b.sum += p.v; b.n += 1; b.min = Math.min(b.min, p.v); b.max = Math.max(b.max, p.v);
+          buckets.set(k, b);
+        });
+        pts = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([k, b]) => ({
+          x: k + bucketMs / 2, y: b.sum / b.n, min: b.min, max: b.max, n: b.n,
+        }));
+      }
+      // Cortar la línea donde faltan datos (nodo apagado, sin red).
+      // Agregado: un intervalo vacío ya es hueco. Crudo: 6 veces el paso típico.
+      let gapAfter;
+      if (bucketMs > 0) {
+        gapAfter = bucketMs * 1.5;
+      } else {
+        const steps = pts.slice(1).map((p, i) => p.x - pts[i].x).filter(d => d > 0).sort((a, b) => a - b);
+        const typical = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+        gapAfter = Math.max(typical * 6, 120000);
+      }
+      const series = [];
+      pts.forEach((p, i) => {
+        if (i > 0 && p.x - pts[i - 1].x > gapAfter) series.push({ x: pts[i - 1].x + 1, y: null, min: null, max: null });
+        series.push(p);
+      });
+
+      const color = seriesColor(module);
+      datasets.push({
+        label: module,
+        data: series,
+        borderColor: color,
+        backgroundColor: color,
+        pointHoverBackgroundColor: color,
+        borderWidth: 2,
+        tension: 0.25,
+        // Un punto sin vecinos no forma línea: se dibuja como punto para
+        // que un tramo corto de datos no desaparezca.
+        pointRadius: ctx => {
+          const d = ctx.dataset.data, i = ctx.dataIndex;
+          const has = j => d[j] && d[j].y !== null && d[j].y !== undefined;
+          return has(i) && !has(i - 1) && !has(i + 1) ? 3 : 0;
+        },
+        pointHoverRadius: 4,
+        spanGaps: false,
+        fill: false,
+        order: 0,
+      });
+      if (showBand) {
+        const band = withAlpha(color, 0.14);
+        datasets.push({
+          label: '__max', data: series.map(p => ({ x: p.x, y: p.max })), parsing: true,
+          borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: false, fill: false, order: 1,
+          backgroundColor: band,
+        });
+        datasets.push({
+          label: '__min', data: series.map(p => ({ x: p.x, y: p.min })),
+          borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: false, fill: '-1', order: 1,
+          backgroundColor: band,
+        });
+      }
+    });
+
+    dataChart.data.datasets = datasets;
+    dataChart.options.plugins.legend.display = modules.length > 1;
     dataChart.options.scales.x.min = xMin;
     dataChart.options.scales.x.max = xMax;
+    dataChart.$bucketMs = bucketMs;
+    applyHistoricalChartTheme(false);
     dataChart.update();
+
+    const caption = document.getElementById('chartCaption');
+    if (caption) {
+      caption.textContent = !modules.length ? ''
+        : bucketMs === 0 ? t('historical.chart_caption_raw')
+        : t(showBand ? 'historical.chart_caption_band' : 'historical.chart_caption_avg').replace('{interval}', bucketLabel(bucketMs));
+    }
   }
 
   function switchChart(param) {
@@ -501,26 +616,41 @@
 
   function initChart() {
     const ctx = document.getElementById('dataChart');
+    const fmt = v => {
+      if (v === null || v === undefined) return '—';
+      const abs = Math.abs(v);
+      return abs >= 100 ? v.toFixed(0) : v.toFixed(1);
+    };
     dataChart = new Chart(ctx, {
       type: 'line',
-      data: {
-        datasets: [{
-          label: 'Temperature',
-          data: [],
-          borderWidth: 2,
-          tension: 0.25,
-          fill: false,
-          spanGaps: false,
-          pointRadius: 0,
-          pointHoverRadius: 4,
-        }]
-      },
+      data: { datasets: [] },
       options: {
         responsive: true,
-        interaction: { mode: 'index', intersect: false },
+        animation: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
         plugins: {
-          legend: { display: false },   // una sola serie: el botón activo la nombra
-          tooltip: { displayColors: false, borderWidth: 1, padding: 10, cornerRadius: 8 },
+          legend: {
+            display: false,
+            align: 'end',
+            labels: {
+              usePointStyle: true, pointStyle: 'line', boxWidth: 18,
+              filter: item => !String(item.text).startsWith('__'),
+            },
+          },
+          tooltip: {
+            displayColors: true, borderWidth: 1, padding: 10, cornerRadius: 8,
+            filter: item => !String(item.dataset.label).startsWith('__'),
+            callbacks: {
+              label: item => {
+                const p = item.raw || {};
+                const base = `${item.dataset.label}: ${fmt(p.y)}`;
+                if (dataChart.$bucketMs && p.min !== undefined && p.min !== null) {
+                  return `${base}  (${t('historical.tooltip_min')} ${fmt(p.min)} · ${t('historical.tooltip_max')} ${fmt(p.max)})`;
+                }
+                return base;
+              },
+            },
+          },
         },
         scales: {
           x: {
@@ -529,42 +659,47 @@
               tooltipFormat: 'dd/MM/yyyy HH:mm',
               displayFormats: {
                 minute: 'HH:mm',
-                hour:   'd MMM, HH:mm',
+                hour:   'HH:mm',   // el día se muestra en la marca mayor (cambio de día)
                 day:    'd MMM',
                 week:   'd MMM',
                 month:  'MMM yyyy',
               }
             },
-            ticks: { maxRotation: 0, minRotation: 0, maxTicksLimit: 10 }
+            adapters: { date: { locale: 'es' } },
+            ticks: { maxRotation: 0, minRotation: 0, maxTicksLimit: 10, align: 'inner', includeBounds: false, major: { enabled: true } },
+            grid: {}, border: {},
           },
-          y: { ticks: { maxTicksLimit: 6 } }
+          y: { ticks: { maxTicksLimit: 6 }, grid: {}, border: {} }
         }
       }
     });
     applyHistoricalChartTheme();
   }
 
-  // Colores de la gráfica tomados del tema (claro u oscuro).
-  function applyHistoricalChartTheme() {
+  // Colores de ejes, rejilla y tooltip tomados del tema (claro u oscuro).
+  // Las series se colorean en updateChart(); al cambiar de tema se rehacen.
+  function applyHistoricalChartTheme(redraw = true) {
     if (!dataChart) return;
     const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const ds = dataChart.data.datasets[0];
-    ds.borderColor = css('--c-data');
-    ds.pointHoverBackgroundColor = css('--c-data');
+    // Se asignan propiedades sueltas: copiar con {...scale.ticks} arrastra
+    // claves internas de Chart.js (_scriptable) y rompe la gráfica.
     ['x', 'y'].forEach(axis => {
       const scale = dataChart.options.scales[axis];
-      scale.ticks = { ...(scale.ticks || {}), color: css('--c-ink-2') };
-      scale.grid = { color: css('--c-grid'), display: axis === 'y' };
-      scale.border = { color: css('--c-line') };
+      scale.ticks.color = css('--c-ink-2');
+      scale.grid.color = css('--c-grid');
+      scale.grid.display = axis === 'y';
+      scale.border.color = css('--c-line');
     });
+    dataChart.options.scales.x.adapters.date.locale = window.currentLang === 'en' ? 'en' : 'es';
+    dataChart.options.plugins.legend.labels.color = css('--c-ink');
     const tip = dataChart.options.plugins.tooltip;
     tip.backgroundColor = css('--c-surface');
     tip.titleColor = css('--c-ink-2');
     tip.bodyColor = css('--c-ink');
     tip.borderColor = css('--c-line-strong');
-    dataChart.update('none');
+    if (redraw) updateChart();
   }
-  document.addEventListener('themechange', applyHistoricalChartTheme);
+  document.addEventListener('themechange', () => applyHistoricalChartTheme());
 
   function refreshData() {
     loadData();
@@ -676,7 +811,7 @@
 
   document.addEventListener('langchange', function () {
     renderTable();
-    updateChart();
+    applyHistoricalChartTheme();   // también cambia el idioma de las fechas del eje
   });
 </script>
 

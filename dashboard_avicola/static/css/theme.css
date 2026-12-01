@@ -68,6 +68,13 @@
   /* Datos (gráficas) */
   --c-data:      #2A78D6;
   --c-data-fill: rgba(42, 120, 214, 0.08);
+  /* Series categóricas (una por módulo), en orden fijo. Validadas con el
+     validador de la skill dataviz: sin naranja ni amarillo, que son de los
+     umbrales. El rosa (< 3:1) siempre va con leyenda y tabla. */
+  --c-series-1: #2A78D6;
+  --c-series-2: #008A17;
+  --c-series-3: #EE7FAC;
+  --c-series-4: #6A4CE2;
   --c-grid:      #E3E9E6;
 
   --shadow-pop: 0 8px 24px rgba(23, 43, 35, 0.12);
@@ -108,6 +115,10 @@
 
   --c-data:      #3987E5;
   --c-data-fill: rgba(57, 135, 229, 0.12);
+  --c-series-1: #3987E5;
+  --c-series-2: #0AAC23;
+  --c-series-3: #E24D8B;
+  --c-series-4: #9887EF;
   --c-grid:      #2A3832;
 
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.45);

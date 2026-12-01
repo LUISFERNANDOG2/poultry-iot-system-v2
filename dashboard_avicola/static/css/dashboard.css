@@ -584,3 +584,5 @@
 /* Tarjeta sin valor: texto discreto en lugar de un número. */
 .sensor-novalue { font-size: 0.9rem; font-weight: 500; color: var(--c-ink-3); line-height: 2.1; }
 
+.chart-caption { margin: 8px 0 0; font-size: 0.78rem; color: var(--c-ink-3); }
+

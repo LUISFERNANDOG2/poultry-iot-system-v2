@@ -134,3 +134,7 @@ database (a past migration passed with mocks and failed in production).
   Fonts are vendored (Inter, Barlow Semi Condensed; CSP `font-src 'self'`).
 - The dashboard shows gas values in ppm as stored; there is no client-side
   sensor calibration in the live cards.
+- Dates and times use one format everywhere (`formatDateTime()` in i18n.js:
+  dd/mm/aaaa HH:mm:ss, 24 h). Charts use a real time axis with gaps where the
+  node sent nothing; long ranges show the average per interval with a min-max
+  band, one series per module (`--c-series-1..4`, validated palette).
