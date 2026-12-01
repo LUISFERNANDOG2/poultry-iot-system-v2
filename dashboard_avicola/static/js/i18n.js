@@ -117,6 +117,7 @@
       'dashboard.card_co': 'CO',
       'dashboard.card_co2': 'CO₂',
       'dashboard.card_oxygen': 'Oxígeno',
+      'dashboard.no_reading': 'Sin lectura',
       'dashboard.chart_oxygen': 'Oxígeno (% vol.)',
       'dashboard.status_label': 'Estado de Conexión:',
       'dashboard.connected': 'Conectado',
@@ -207,6 +208,10 @@
       'alerts.auto_refresh': 'Auto-actualizar',
       'alerts.btn_refresh': 'Actualizar',
       'alerts.empty': 'No hay alertas',
+      'alerts.empty_title': 'Sin alertas',
+      'alerts.empty_detail': 'Cuando una lectura pase un umbral, la alerta aparecerá aquí.',
+      'alerts.empty_filtered_title': 'Ninguna alerta coincide',
+      'alerts.empty_filtered_detail': 'Prueba con otros filtros o borra la búsqueda.',
       'alerts.badge_critical': 'Crítica',
       'alerts.badge_warning': 'Alta',
       'alerts.badge_active': 'Activa',
@@ -387,8 +392,9 @@
       'devices.week': 'Semana',
       'devices.day': 'Día',
       'devices.th_status': 'Estado',
-      'devices.status_active': 'Activo',
-      'devices.status_recent': 'Reciente',
+      'devices.status_active': 'En línea',
+      'devices.status_recent': 'Retrasado',
+      'devices.status_offline': 'Sin señal',
       'devices.status_never': 'Sin datos',
       'devices.status_ago': 'atrás',
     },
@@ -507,6 +513,7 @@
       'dashboard.card_co': 'CO',
       'dashboard.card_co2': 'CO₂',
       'dashboard.card_oxygen': 'Oxygen',
+      'dashboard.no_reading': 'No reading',
       'dashboard.chart_oxygen': 'Oxygen (% vol.)',
       'dashboard.status_label': 'Connection Status:',
       'dashboard.connected': 'Connected',
@@ -597,6 +604,10 @@
       'alerts.auto_refresh': 'Auto-refresh',
       'alerts.btn_refresh': 'Refresh',
       'alerts.empty': 'No alerts',
+      'alerts.empty_title': 'No alerts',
+      'alerts.empty_detail': 'When a reading crosses a threshold, the alert will show up here.',
+      'alerts.empty_filtered_title': 'No alerts match',
+      'alerts.empty_filtered_detail': 'Try other filters or clear the search.',
       'alerts.badge_critical': 'Critical',
       'alerts.badge_warning': 'High',
       'alerts.badge_active': 'Active',
@@ -777,8 +788,9 @@
       'devices.week': 'Week',
       'devices.day': 'Day',
       'devices.th_status': 'Status',
-      'devices.status_active': 'Active',
-      'devices.status_recent': 'Recent',
+      'devices.status_active': 'Online',
+      'devices.status_recent': 'Delayed',
+      'devices.status_offline': 'No signal',
       'devices.status_never': 'No data',
       'devices.status_ago': 'ago',
     }
@@ -805,6 +817,30 @@
     if (o.date) parts.push(`${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`);
     if (o.time) parts.push(`${p(d.getHours())}:${p(d.getMinutes())}` + (o.seconds ? `:${p(d.getSeconds())}` : ''));
     return parts.join(' ');
+  };
+
+  // Estado vacío reutilizable: ícono + título + explicación. Los textos
+  // vienen de t(), nunca del usuario, pero se escapan igual.
+  window.emptyStateHtml = function (icon, title, detail) {
+    const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
+    return `<div class="empty-state"><div class="empty-state-icon" aria-hidden="true"><i class="bi ${esc(icon)}"></i></div>`
+      + `<div class="empty-state-title">${esc(title)}</div><p class="empty-state-detail">${esc(detail)}</p></div>`;
+  };
+
+  // Tiempo transcurrido corto: "hace 3 min" / "3 min ago".
+  window.formatRelative = function (value) {
+    const d = value instanceof Date ? value : new Date(value);
+    const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    const en = window.currentLang === 'en';
+    let n, unit;
+    if (s < 60) { n = s; unit = 's'; }
+    else if (s < 3600) { n = Math.floor(s / 60); unit = 'min'; }
+    else if (s < 86400) { n = Math.floor(s / 3600); unit = 'h'; }
+    else {
+      n = Math.floor(s / 86400);
+      unit = en ? (n === 1 ? 'day' : 'days') : (n === 1 ? 'día' : 'días');
+    }
+    return en ? `${n} ${unit} ago` : `hace ${n} ${unit}`;
   };
 
   window.applyLanguage = function (lang) {

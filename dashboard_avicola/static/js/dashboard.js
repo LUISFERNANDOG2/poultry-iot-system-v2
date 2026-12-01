@@ -198,9 +198,18 @@ function updateMetricCards(data) {
     // empuje al número ni cambie el ancho de la tarjeta.
     const numericValue = (value === null || value === undefined || value === "")
       ? NaN : Number(value);
+    if (!Number.isFinite(numericValue)) {
+      // El módulo no envió esta variable (sin sensor o sin respuesta):
+      // se dice con texto en vez de un guion que parece un valor.
+      const none = document.createElement('span');
+      none.className = 'sensor-novalue';
+      none.textContent = t('dashboard.no_reading');
+      element.replaceChildren(none);
+      return;
+    }
     const number = document.createElement('span');
     number.className = 'sensor-number';
-    number.textContent = Number.isFinite(numericValue) ? numericValue.toFixed(decimals) : '--';
+    number.textContent = numericValue.toFixed(decimals);
     const unitEl = document.createElement('span');
     unitEl.className = 'sensor-unit';
     unitEl.textContent = unit;
@@ -209,7 +218,7 @@ function updateMetricCards(data) {
 
   setMetric("temp", data.temperatura, 1, "°C");
   setMetric("hum", data.humedad, 1, "%");
-  // Los MQ no resuelven centésimas de ppm: 1 decimal basta.
+  // Los sensores de gas no resuelven centésimas de ppm: 1 decimal basta.
   setMetric("ammonia", data.amoniaco, 1, "ppm");
   setMetric("co", data.co, 1, "ppm");
   setMetric("co2", data.co2, 0, "ppm");
