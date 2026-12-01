@@ -45,37 +45,27 @@ PASTE_THE_CA_CERTIFICATE_HERE
 #define HEARTBEAT_INTERVAL_MS 30000UL
 
 // ---------- Pines ----------
-#define DHT_PIN       4
-#define MQ7_PIN       32   // CO
-#define MQ137_PIN     33   // NH3
-#define O2_PIN        34   // Grove O2 (ME2-O2)
-#define WIND_PIN      35   // Anemómetro analógico
-#define I2C_SDA       25   // CCS811
-#define I2C_SCL       26
+// No usar los GPIO 0, 2, 5, 12 ni 15 (pines de arranque del ESP32).
+#define I2C_SDA        21   // bus compartido: SHT31 + SEN0469
+#define I2C_SCL        22
+#define SHT31_I2C_ADDR 0x44
+#define NH3_I2C_ADDR   0x74 // SEN0469 con el selector en I2C
+#define CO2_RX_PIN     16   // MH-Z19C TX -> GPIO16 (UART2)
+#define CO2_TX_PIN     17   // MH-Z19C RX <- GPIO17; HD sin conectar
+#define CO_RX_PIN      25   // ZE07-CO T -> GPIO25 (UART1)
+#define CO_TX_PIN      26   // ZE07-CO R <- GPIO26
+#define O2_PIN         34   // Grove O2 (ME2-O2), opcional
+#define WIND_PIN       35   // Anemómetro analógico, opcional
 
-// Sensores presentes en este nodo (0 = se envía null).
-#define HAS_MQ7    1
-#define HAS_MQ137  1
-#define HAS_O2     1
-#define HAS_WIND   1
+// Sensores opcionales presentes en este nodo (0 = se envía null).
+#define HAS_CO     1   // ZE07-CO
+#define HAS_NH3    1   // SEN0469
+#define HAS_O2     0
+#define HAS_WIND   0
 
-// ---------- Calibración de gases ----------
-// Mientras un valor de calibración sea 0, el firmware envía null para esa
-// variable. Así el sistema nunca guarda conteos del ADC como si fueran ppm.
-//
-// MQ-7 y MQ-137: Rs/R0 -> ppm con ppm = A * (Rs/R0)^B.
-// R0 es la resistencia del sensor en su gas de referencia (hoja de datos:
-// 100 ppm CO para MQ-7, 50 ppm NH3 para MQ-137). Mídela tras el precalentado
-// (24-48 h) y anota el valor en ohms.
-#define MQ_RL_OHMS          10000.0f  // resistencia de carga del módulo
-#define MQ_SUPPLY_MV        5000.0f   // alimentación del divisor del MQ
-#define MQ_DIVIDER_RATIO    1.5f      // Vsensor / Vadc si hay divisor 5 V -> 3.3 V
-#define MQ7_R0_OHMS         0.0f      // TODO calibrar
-#define MQ7_CURVE_A         99.042f
-#define MQ7_CURVE_B         -1.518f
-#define MQ137_R0_OHMS       0.0f      // TODO calibrar
-#define MQ137_CURVE_A       39.5f
-#define MQ137_CURVE_B       -3.802f
+// MH-Z19C: precalentado tras recibir corriente. Mientras dura, el sensor da
+// un valor fijo, y como co2 es obligatorio no se publica telemetría.
+#define CO2_WARMUP_MS 180000UL
 
 // Grove O2: tensión de salida en aire limpio (20.9 % vol.), en mV.
 #define O2_AIR_MV           0.0f      // TODO calibrar

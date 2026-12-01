@@ -2,6 +2,13 @@
  * Firmware del nodo ambiental (ESP32) — contrato de telemetría v1
  * Autores: Luis Fernando González González, Isaac Castro Islas
  *
+ * Nodo v1 (dic 2026):
+ *   SHT31    I2C 0x44 (SDA/SCL compartidos)     temp °C, hum %
+ *   SEN0469  I2C 0x74, modo pasivo             nh3 ppm (DFRobot, electroquímico)
+ *   MH-Z19C  UART2 9600                         co2 ppm (NDIR, sin calibraciones)
+ *   ZE07-CO  UART1 9600, tramas automáticas     co ppm (electroquímico)
+ *   Opcionales analógicos: O2 (Grove ME2-O2) y anemómetro.
+ *
  * Publica en MQTT sobre TLS (8883) con usuario y contraseña:
  *   sensor/modulo<N>/data       JSON con id_lectura, hora (UTC) y variables
  *   sensor/modulo<N>/status     "online"/"offline" retenido (LWT)
@@ -9,13 +16,14 @@
  *
  * Contrato (CLAUDE.md, "Telemetry contract"):
  *   temp °C, hum %, co2 ppm son obligatorios; co, nh3 (ppm), o2 (% vol.)
- *   y vel (m/s) son opcionales y se envían null si no hay sensor, si no están
- *   calibrados o si salen del rango del contrato. Un valor opcional fuera de
+ *   y vel (m/s) son opcionales y se envían null si no hay sensor, si no
+ *   responden o si salen del rango del contrato. Un valor opcional fuera de
  *   rango haría que el suscriptor descarte toda la lectura, por eso se
  *   anula aquí.
  *
  * Configuración: copiar config.example.h como config.h.
- * Bibliotecas: DHT sensor library, Adafruit CCS811, PubSubClient, ArduinoJson 7.
+ * Bibliotecas: Adafruit SHT31, PubSubClient, ArduinoJson 7.
+ * DFRobot_MultiGasSensor va incluida en src/ (no está en el gestor de Arduino).
  * ============================================================================
  */
 
@@ -25,10 +33,10 @@
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
-#include <DHT.h>
+#include <Adafruit_SHT31.h>
 #include <math.h>
 #include <time.h>
-#include "Adafruit_CCS811.h"
+#include "src/DFRobot_MultiGasSensor/DFRobot_MultiGasSensor.h"
 
 #include "config.h"
 
@@ -49,9 +57,12 @@ static const Range R_O2   = {0.0f, 25.0f};
 static const Range R_VEL  = {0.0f, 30.0f};
 
 // ---------- Hardware ----------
-DHT dht(DHT_PIN, DHT22);
-Adafruit_CCS811 ccs;
-bool ccsReady = false;
+Adafruit_SHT31 sht;
+DFRobot_GAS_I2C nh3Sensor(&Wire, NH3_I2C_ADDR);
+HardwareSerial co2Serial(2);
+HardwareSerial coSerial(1);
+bool shtReady = false;
+bool nh3Ready = false;
 
 #ifdef MQTT_MDNS_HOST
 // El broker se localiza por mDNS (su IP cambia según la red), así que el
@@ -174,6 +185,88 @@ static void ensureMqtt() {
 // ============================================================================
 // Sensores
 // ============================================================================
+// Suma de verificación Winsen (MH-Z19C y ZE07-CO): (~(b1+...+b7)) + 1.
+static uint8_t winsenChecksum(const uint8_t* p) {
+    uint8_t s = 0;
+    for (int i = 1; i < 8; i++) s += p[i];
+    return (uint8_t)(~s + 1);
+}
+
+// ---------- SHT31: temperatura y humedad ----------
+// La biblioteca valida el CRC y devuelve NAN si falla; se reintenta begin()
+// en el siguiente ciclo por si el sensor se desconectó.
+static bool readSht(float& temp, float& hum) {
+    if (!shtReady) shtReady = sht.begin(SHT31_I2C_ADDR);
+    if (!shtReady) return false;
+    temp = sht.readTemperature();
+    hum = sht.readHumidity();
+    if (!isfinite(temp) || !isfinite(hum)) {
+        shtReady = false;
+        return false;
+    }
+    return true;
+}
+
+// ---------- MH-Z19C: CO2 (pregunta y lee) ----------
+// Nunca se le envía calibración (ni ABC ni cero). Durante el precalentado
+// (~3 min desde que recibe corriente) devuelve un valor fijo que no es real,
+// así que en ese tiempo se trata como "sin dato".
+static float readCo2() {
+    if (millis() < CO2_WARMUP_MS) return NAN;
+    static const uint8_t CMD[9] = {0xFF, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79};
+    while (co2Serial.available()) co2Serial.read();
+    co2Serial.write(CMD, sizeof(CMD));
+    uint8_t r[9];
+    if (co2Serial.readBytes(r, 9) != 9) return NAN;
+    if (r[0] != 0xFF || r[1] != 0x86 || winsenChecksum(r) != r[8]) return NAN;
+    return (float)((r[2] << 8) | r[3]);
+}
+
+// ---------- ZE07-CO: CO (escucha continua) ----------
+// En su modo por defecto envía una trama por segundo: FF 04 03 01 H L 13 88 CS.
+// Se escucha en cada vuelta del loop y se guarda la última trama válida.
+static float coLast = NAN;
+static unsigned long coLastAt = 0;
+
+static void pollCo() {
+    static uint8_t buf[9];
+    static int idx = 0;
+    while (coSerial.available()) {
+        uint8_t b = coSerial.read();
+        if (idx == 0 && b != 0xFF) continue;
+        buf[idx++] = b;
+        if (idx == 9) {
+            idx = 0;
+            if (buf[1] == 0x04 && winsenChecksum(buf) == buf[8]) {
+                coLast = ((buf[4] << 8) | buf[5]) * 0.1f;
+                coLastAt = millis();
+            }
+        }
+    }
+}
+
+static float readCo() {
+    if (!isfinite(coLast) || millis() - coLastAt > 3000UL) return NAN;  // sin trama reciente
+    return coLast;
+}
+
+// ---------- SEN0469: NH3 (modo pasivo) ----------
+// readGasConcentrationPPM() devuelve 0.0 si falla el checksum, lo que se
+// confundiría con aire limpio; por eso antes se confirma que el sensor
+// responde y se identifica como NH3.
+static float readNh3() {
+    if (!nh3Ready) {
+        nh3Ready = nh3Sensor.begin() && nh3Sensor.changeAcquireMode(nh3Sensor.PASSIVITY);
+        if (!nh3Ready) return NAN;
+        delay(100);
+    }
+    if (nh3Sensor.queryGasType() != "NH3") {
+        nh3Ready = false;
+        return NAN;
+    }
+    return nh3Sensor.readGasConcentrationPPM();
+}
+
 static float readMilliVolts(int pin) {
     uint32_t sum = 0;
     for (int i = 0; i < 16; i++) {
@@ -181,20 +274,6 @@ static float readMilliVolts(int pin) {
         delay(2);
     }
     return sum / 16.0f;
-}
-
-// Rs a partir de la tensión en la resistencia de carga del módulo MQ.
-static float mqRs(int pin) {
-    float vOut = readMilliVolts(pin) * MQ_DIVIDER_RATIO;
-    if (vOut <= 1.0f || vOut >= MQ_SUPPLY_MV) return NAN;
-    return MQ_RL_OHMS * (MQ_SUPPLY_MV - vOut) / vOut;
-}
-
-static float mqPpm(int pin, float r0, float a, float b) {
-    if (r0 <= 0.0f) return NAN;  // sin calibrar: null
-    float rs = mqRs(pin);
-    if (!isfinite(rs)) return NAN;
-    return a * powf(rs / r0, b);
 }
 
 static float readO2Percent() {
@@ -213,22 +292,14 @@ static float readWindMs() {
 // Publicación
 // ============================================================================
 static void publishTelemetry() {
-    float temp = dht.readTemperature();
-    float hum = dht.readHumidity();
-
-    float co2 = NAN;
-    if (ccsReady) {
-        if (inRange(temp, R_TEMP) && inRange(hum, R_HUM)) {
-            ccs.setEnvironmentalData(hum, temp);
-        }
-        if (ccs.available() && !ccs.readData()) {
-            co2 = ccs.geteCO2();
-        }
-    }
+    float temp = NAN, hum = NAN;
+    readSht(temp, hum);
+    float co2 = readCo2();
 
     // Obligatorios: sin ellos el suscriptor rechaza la lectura, así que no se envía.
     if (!inRange(temp, R_TEMP) || !inRange(hum, R_HUM) || !inRange(co2, R_CO2)) {
-        Serial.printf("[DATA] Lectura omitida: temp=%.1f hum=%.1f co2=%.0f\n", temp, hum, co2);
+        Serial.printf("[DATA] Lectura omitida: temp=%.1f hum=%.1f co2=%.0f%s\n", temp, hum, co2,
+                      millis() < CO2_WARMUP_MS ? " (CO2 precalentando)" : "");
         return;
     }
 
@@ -246,8 +317,8 @@ static void publishTelemetry() {
     doc["hum"] = roundf(hum * 10.0f) / 10.0f;
     doc["co2"] = roundf(co2);
 
-    setOptional(doc, "co",  HAS_MQ7   ? mqPpm(MQ7_PIN, MQ7_R0_OHMS, MQ7_CURVE_A, MQ7_CURVE_B) : NAN, R_CO, 1);
-    setOptional(doc, "nh3", HAS_MQ137 ? mqPpm(MQ137_PIN, MQ137_R0_OHMS, MQ137_CURVE_A, MQ137_CURVE_B) : NAN, R_NH3, 1);
+    setOptional(doc, "co",  HAS_CO  ? readCo()  : NAN, R_CO, 1);
+    setOptional(doc, "nh3", HAS_NH3 ? readNh3() : NAN, R_NH3, 2);
     setOptional(doc, "o2",  HAS_O2    ? readO2Percent() : NAN, R_O2, 1);
     setOptional(doc, "vel", HAS_WIND  ? readWindMs() : NAN, R_VEL, 2);
 
@@ -293,14 +364,21 @@ void setup() {
     analogReadResolution(12);
     analogSetAttenuation(ADC_11db);  // hasta ~3.1 V en la entrada del ADC
 
-    dht.begin();
     Wire.begin(I2C_SDA, I2C_SCL);
-    ccsReady = ccs.begin();
-    Serial.println(ccsReady ? "[CCS811] listo" : "[CCS811] no responde; no se publicará telemetría");
+    co2Serial.begin(9600, SERIAL_8N1, CO2_RX_PIN, CO2_TX_PIN);
+    co2Serial.setTimeout(300);
+    coSerial.setRxBufferSize(512);  // el Wi-Fi puede bloquear el loop ~30 s
+    coSerial.begin(9600, SERIAL_8N1, CO_RX_PIN, CO_TX_PIN);
 
-    if (!HAS_MQ7 || MQ7_R0_OHMS <= 0.0f)     Serial.println("[MQ-7] sin calibrar: co = null");
-    if (!HAS_MQ137 || MQ137_R0_OHMS <= 0.0f) Serial.println("[MQ-137] sin calibrar: nh3 = null");
-    if (!HAS_O2 || O2_AIR_MV <= 0.0f)        Serial.println("[O2] sin calibrar: o2 = null");
+    shtReady = sht.begin(SHT31_I2C_ADDR);
+    Serial.println(shtReady ? "[SHT31] listo" : "[SHT31] no responde; no se publicará telemetría");
+    if (HAS_NH3) {
+        nh3Ready = nh3Sensor.begin() && nh3Sensor.changeAcquireMode(nh3Sensor.PASSIVITY);
+        Serial.println(nh3Ready ? "[SEN0469] listo (NH3)" : "[SEN0469] no responde; nh3 = null hasta que responda");
+    }
+    Serial.printf("[MH-Z19C] precalentando %lu s; hasta entonces no se publica telemetría\n",
+                  CO2_WARMUP_MS / 1000UL);
+    if (!HAS_O2 || O2_AIR_MV <= 0.0f)        Serial.println("[O2] sin sensor o sin calibrar: o2 = null");
 
     tlsClient.setCACert(MQTT_CA_CERT);  // valida la cadena y el nombre del broker
     mqtt.setServer(MQTT_HOST, MQTT_PORT);
@@ -312,6 +390,7 @@ void setup() {
 }
 
 void loop() {
+    pollCo();  // el ZE07-CO manda una trama por segundo aunque no haya red
     ensureWifi();
     ensureClock();
     ensureMqtt();

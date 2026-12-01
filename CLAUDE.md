@@ -19,7 +19,7 @@ Deployment context: Querétaro, México, 1,820 m above sea level.
 
 | Layer | Technology |
 |---|---|
-| Node firmware | ESP32 + PubSubClient + ArduinoJson 7, config in `config.h` (`Modulos_IoT/`) |
+| Node firmware | ESP32 + PubSubClient + ArduinoJson 7 + Adafruit SHT31; SEN0469 (NH3) lib vendored in `src/`; MH-Z19C/ZE07-CO raw UART; config in `config.h` (`Modulos_IoT/`) |
 | Broker | Eclipse Mosquitto 2: auth + ACL, MQTTS on 8883, 1883 only on the container's localhost |
 | API | Flask + SQLAlchemy on Gunicorn, port 5000 |
 | Dashboard | Flask (server-rendered) + Bootstrap 5.3 + Chart.js 4.4 + Luxon + flatpickr, port 5001 |
@@ -83,10 +83,13 @@ dashboard sends custom ranges in UTC. Never return a naive `isoformat()` to
 the browser: it reads it as local time (6 h off in Querétaro).
 
 Gas values must arrive in ppm. The firmware in `Modulos_IoT/` follows this
-contract (MQTTS, NTP time, `id_lectura`, LWT, heartbeat) and sends `null` for
-any gas channel whose calibration constant in `config.h` is still 0, and for
-any optional value outside its range (one out-of-range value rejects the whole
-reading). It has not been compiled in CI; build it with the Arduino ESP32 core.
+contract (MQTTS, NTP time, `id_lectura`, LWT, heartbeat). Its gas sensors
+report ppm themselves (MH-Z19C NDIR CO2, ZE07-CO and SEN0469 NH3
+electrochemical); it sends `null` for an optional sensor that is absent or not
+answering (checksum/ID checked) and for any optional value outside its range
+(one out-of-range value rejects the whole reading). No reading is published
+during the MH-Z19C 3 min warm-up, because `co2` is required. It has not been
+compiled in CI; build it with the Arduino ESP32 core.
 
 ## Roles
 
