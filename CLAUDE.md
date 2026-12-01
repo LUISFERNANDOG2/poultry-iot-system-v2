@@ -138,3 +138,8 @@ database (a past migration passed with mocks and failed in production).
   dd/mm/aaaa HH:mm:ss, 24 h). Charts use a real time axis with gaps where the
   node sent nothing; long ranges show the average per interval with a min-max
   band, one series per module (`--c-series-1..4`, validated palette).
+- "Mi cuenta" (`/account`): profile photo is re-encoded by the API
+  (`process_avatar_image`: Pillow decode, EXIF orientation, square 256 px
+  JPEG, no metadata) and stored in `users.avatar`; `profile_image_url` is set
+  only by that endpoint. No photo shows the grey silhouette. Changing the
+  password bumps `session_epoch`, which also revokes JWTs (`sep` claim).

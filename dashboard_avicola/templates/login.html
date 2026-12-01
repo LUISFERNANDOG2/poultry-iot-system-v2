@@ -136,6 +136,14 @@
       </h4>
     </div>
     <div class="card-body p-4">
+      {% if password_changed %}
+        <div class="alert alert-success" role="alert">
+          <i class="bi bi-shield-check me-1"></i>
+          <span data-i18n="login.password_changed">
+            Contraseña actualizada. Inicia sesión con la nueva.
+          </span>
+        </div>
+      {% endif %}
       {% if session_expired %}
         <div class="alert alert-warning" role="alert">
           <i class="bi bi-clock-history me-1"></i>

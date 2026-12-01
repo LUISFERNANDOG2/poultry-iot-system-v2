@@ -1,0 +1,581 @@
+{% extends 'base.html' %}
+{% block title %}Mi cuenta{% endblock %}
+{% block content %}
+
+<div class="page-header mb-4">
+  <h3 class="mb-1" data-i18n="account.title">Mi cuenta</h3>
+  <p class="text-muted mb-0" data-i18n="account.subtitle">Tu perfil, la seguridad de tu acceso y tus preferencias.</p>
+</div>
+
+<div class="account-layout">
+  <!-- Resumen: foto, nombre y rol -->
+  <aside class="account-card account-summary">
+    <div class="account-avatar-wrap">
+      <span class="avatar" id="accountAvatar" data-user-avatar style="--avatar-size:112px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+      <button type="button" class="account-avatar-edit" onclick="document.getElementById('avatarFile').click()"
+              data-i18n-aria-label="account.photo_change" aria-label="Cambiar foto">
+        <i class="bi bi-camera" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="account-summary-name" data-user-name></div>
+    <div class="account-summary-username">@{{ user_data.username }}</div>
+    <span class="account-role-badge" data-user-role></span>
+    <div class="account-photo-actions">
+      <button type="button" class="btn btn-sm btn-outline-primary" onclick="document.getElementById('avatarFile').click()">
+        <i class="bi bi-upload me-1"></i><span data-i18n="account.photo_change">Cambiar foto</span>
+      </button>
+      <button type="button" class="btn btn-sm btn-link text-danger" id="removePhotoBtn" onclick="removePhoto()" hidden>
+        <span data-i18n="account.photo_remove">Quitar foto</span>
+      </button>
+    </div>
+    <p class="account-hint" data-i18n="account.photo_hint">JPG, PNG o WebP, hasta 5 MB.</p>
+    <input type="file" id="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>
+  </aside>
+
+  <!-- Secciones -->
+  <section class="account-main">
+    <nav class="account-tabs" role="tablist">
+      <button type="button" role="tab" class="account-tab" data-tab="profile"><i class="bi bi-person"></i><span data-i18n="account.tab_profile">Perfil</span></button>
+      <button type="button" role="tab" class="account-tab" data-tab="security"><i class="bi bi-shield-lock"></i><span data-i18n="account.tab_security">Seguridad</span></button>
+      <button type="button" role="tab" class="account-tab" data-tab="preferences"><i class="bi bi-sliders"></i><span data-i18n="account.tab_preferences">Preferencias</span></button>
+    </nav>
+
+    <!-- Perfil -->
+    <div class="account-panel" data-panel="profile" role="tabpanel">
+      <form class="account-card" id="profileForm" novalidate>
+        <h5 class="account-card-title" data-i18n="account.profile_title">Datos personales</h5>
+        <p class="account-card-sub" data-i18n="account.profile_sub">Así te ven los demás usuarios del sistema.</p>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="fullName" data-i18n="account.full_name">Nombre completo</label>
+            <input type="text" class="form-control" id="fullName" maxlength="120" autocomplete="name">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="username" data-i18n="account.username">Usuario</label>
+            <input type="text" class="form-control" id="username" value="{{ user_data.username }}" disabled>
+            <div class="form-text" data-i18n="account.username_hint">El usuario no se puede cambiar.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="email" data-i18n="account.email">Correo electrónico</label>
+            <input type="email" class="form-control" id="email" maxlength="254" autocomplete="email" placeholder="nombre@ejemplo.com">
+            <div class="invalid-feedback" data-i18n="account.email_invalid">Revisa el formato del correo.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="phone" data-i18n="account.phone">Teléfono</label>
+            <input type="tel" class="form-control" id="phone" maxlength="32" autocomplete="tel" placeholder="+52 442 000 0000">
+            <div class="invalid-feedback" data-i18n="account.phone_invalid">Solo números, espacios, +, - y paréntesis.</div>
+          </div>
+        </div>
+        <div class="account-form-actions">
+          <span class="account-saved" id="profileSaved" hidden><i class="bi bi-check-circle"></i><span data-i18n="account.saved">Cambios guardados</span></span>
+          <button type="button" class="btn btn-outline-secondary" id="profileReset" disabled data-i18n="account.discard">Descartar</button>
+          <button type="submit" class="btn btn-primary" id="profileSave" disabled data-i18n="account.save">Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Seguridad -->
+    <div class="account-panel" data-panel="security" role="tabpanel" hidden>
+      <form class="account-card" id="passwordForm" novalidate>
+        <h5 class="account-card-title" data-i18n="account.password_title">Contraseña</h5>
+        <p class="account-card-sub" id="passwordChangedAt"></p>
+        <div class="row g-3">
+          <div class="col-md-12">
+            <label class="form-label" for="currentPassword" data-i18n="account.password_current">Contraseña actual</label>
+            <div class="password-field">
+              <input type="password" class="form-control" id="currentPassword" autocomplete="current-password">
+              <button type="button" class="password-toggle" data-target="currentPassword" data-i18n-aria-label="account.password_show" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="newPassword" data-i18n="account.password_new">Contraseña nueva</label>
+            <div class="password-field">
+              <input type="password" class="form-control" id="newPassword" autocomplete="new-password">
+              <button type="button" class="password-toggle" data-target="newPassword" data-i18n-aria-label="account.password_show" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="confirmPassword" data-i18n="account.password_confirm">Confirmar contraseña nueva</label>
+            <div class="password-field">
+              <input type="password" class="form-control" id="confirmPassword" autocomplete="new-password">
+              <button type="button" class="password-toggle" data-target="confirmPassword" data-i18n-aria-label="account.password_show" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button>
+            </div>
+          </div>
+        </div>
+        <ul class="password-rules" aria-live="polite">
+          <li data-rule="length"><i class="bi bi-circle"></i><span data-i18n="account.rule_length">Al menos 12 caracteres</span></li>
+          <li data-rule="username"><i class="bi bi-circle"></i><span data-i18n="account.rule_username">Distinta de tu usuario</span></li>
+          <li data-rule="different"><i class="bi bi-circle"></i><span data-i18n="account.rule_different">Distinta de la actual</span></li>
+          <li data-rule="match"><i class="bi bi-circle"></i><span data-i18n="account.rule_match">Las dos contraseñas nuevas coinciden</span></li>
+        </ul>
+        <div class="account-form-actions">
+          <span class="account-hint me-auto" data-i18n="account.password_logout_hint">Al cambiarla se cierran todas tus sesiones abiertas.</span>
+          <button type="submit" class="btn btn-primary" id="passwordSave" disabled data-i18n="account.password_save">Cambiar contraseña</button>
+        </div>
+      </form>
+
+      <div class="account-card">
+        <h5 class="account-card-title" data-i18n="account.mfa_title">Verificación en dos pasos</h5>
+        <div class="mfa-row">
+          <span class="mfa-icon" id="mfaIcon" aria-hidden="true"><i class="bi bi-shield"></i></span>
+          <div class="min-w-0">
+            <div class="mfa-state" id="mfaState"></div>
+            <div class="account-card-sub mb-0" id="mfaDetail"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="account-card">
+        <h5 class="account-card-title" data-i18n="account.activity_title">Actividad reciente</h5>
+        <p class="account-card-sub" data-i18n="account.activity_sub">Inicios de sesión y cambios de seguridad de tu cuenta. Si ves algo que no reconoces, cambia tu contraseña.</p>
+        <div id="activityList" class="activity-list"></div>
+      </div>
+    </div>
+
+    <!-- Preferencias -->
+    <div class="account-panel" data-panel="preferences" role="tabpanel" hidden>
+      <div class="account-card">
+        <h5 class="account-card-title" data-i18n="account.prefs_title">Apariencia e idioma</h5>
+        <p class="account-card-sub" data-i18n="account.prefs_sub">Se guardan en este navegador.</p>
+        <div class="pref-row">
+          <div>
+            <div class="pref-label" data-i18n="account.pref_language">Idioma</div>
+          </div>
+          <div class="segmented" id="langSegment">
+            <button type="button" data-value="es">Español</button>
+            <button type="button" data-value="en">English</button>
+          </div>
+        </div>
+        <div class="pref-row">
+          <div>
+            <div class="pref-label" data-i18n="account.pref_theme">Tema</div>
+            <div class="pref-hint" data-i18n="account.pref_theme_hint">Automático sigue la configuración de tu sistema.</div>
+          </div>
+          <div class="segmented" id="themeSegment">
+            <button type="button" data-value="auto"><i class="bi bi-circle-half"></i><span data-i18n="account.theme_auto">Automático</span></button>
+            <button type="button" data-value="light"><i class="bi bi-sun"></i><span data-i18n="account.theme_light">Claro</span></button>
+            <button type="button" data-value="dark"><i class="bi bi-moon"></i><span data-i18n="account.theme_dark">Oscuro</span></button>
+          </div>
+        </div>
+        <div class="pref-row">
+          <div>
+            <div class="pref-label" data-i18n="account.pref_vars">Variables visibles del tablero</div>
+            <div class="pref-hint" data-i18n="account.pref_vars_hint">Las eliges en el tablero con "Variables visibles". Aquí puedes volver a mostrar todas.</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="resetVarsBtn" data-i18n="account.pref_vars_reset">Restablecer</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Recorte de la foto -->
+<div class="modal fade" id="cropModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered" style="max-width:420px;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" data-i18n="account.crop_title">Ajusta tu foto</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="account.close" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="crop-stage">
+          <canvas id="cropCanvas" width="560" height="560"></canvas>
+        </div>
+        <p class="account-hint text-center mt-2 mb-3" data-i18n="account.crop_hint">Arrastra para mover. Usa la barra para acercar.</p>
+        <div class="crop-zoom">
+          <i class="bi bi-zoom-out" aria-hidden="true"></i>
+          <input type="range" class="form-range" id="cropZoom" min="1" max="3" step="0.01" value="1"
+                 data-i18n-aria-label="account.crop_zoom" aria-label="Zoom">
+          <i class="bi bi-zoom-in" aria-hidden="true"></i>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="account.cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="cropSave" data-i18n="account.photo_save">Guardar foto</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const me = window.dashboardUser;
+  if (!me) return;
+  const api = path => `${window.location.origin}/api/user/${me.id}${path}`;
+  let profile = { full_name: me.full_name || '', email: me.email || '', phone: me.phone || '' };
+  const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
+  const PHONE_RE = /^[0-9+()\-\s]{7,32}$/;
+
+  // ---------- pestañas (con #hash para enlazar desde el menú) ----------
+  function showTab(name) {
+    if (!['profile', 'security', 'preferences'].includes(name)) name = 'profile';
+    document.querySelectorAll('.account-tab').forEach(b => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('.account-panel').forEach(p => { p.hidden = p.dataset.panel !== name; });
+    if (name === 'security') loadActivity();
+  }
+  document.querySelectorAll('.account-tab').forEach(b => b.addEventListener('click', () => {
+    history.replaceState(null, '', b.dataset.tab === 'profile' ? '/account' : `#${b.dataset.tab}`);
+    showTab(b.dataset.tab);
+  }));
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+
+  // ---------- perfil ----------
+  const fields = { full_name: 'fullName', email: 'email', phone: 'phone' };
+  function fillProfile() {
+    Object.entries(fields).forEach(([k, id]) => { document.getElementById(id).value = profile[k] || ''; });
+    refreshProfileButtons();
+  }
+  function profileDraft() {
+    const d = {};
+    Object.entries(fields).forEach(([k, id]) => { d[k] = document.getElementById(id).value.trim(); });
+    return d;
+  }
+  function profileValid(d) {
+    const emailOk = !d.email || EMAIL_RE.test(d.email);
+    const phoneOk = !d.phone || PHONE_RE.test(d.phone);
+    document.getElementById('email').classList.toggle('is-invalid', !emailOk);
+    document.getElementById('phone').classList.toggle('is-invalid', !phoneOk);
+    return emailOk && phoneOk;
+  }
+  function refreshProfileButtons() {
+    const d = profileDraft();
+    const dirty = Object.keys(fields).some(k => d[k] !== (profile[k] || ''));
+    document.getElementById('profileSave').disabled = !dirty;
+    document.getElementById('profileReset').disabled = !dirty;
+    if (dirty) document.getElementById('profileSaved').hidden = true;
+  }
+  Object.values(fields).forEach(id => document.getElementById(id).addEventListener('input', () => {
+    document.getElementById(id).classList.remove('is-invalid');
+    refreshProfileButtons();
+  }));
+  document.getElementById('profileReset').addEventListener('click', fillProfile);
+  document.getElementById('profileForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const d = profileDraft();
+    if (!profileValid(d)) return;
+    const changes = {};
+    Object.keys(fields).forEach(k => { if (d[k] !== (profile[k] || '')) changes[k] = d[k]; });
+    const btn = document.getElementById('profileSave');
+    btn.disabled = true;
+    try {
+      const res = await fetch(api(''), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+      });
+      if (!res.ok) {
+        showDashboardAlert(await dashboardApiError(res, t('profile.error_update')), 'danger');
+        refreshProfileButtons();
+        return;
+      }
+      profile = { ...profile, ...changes };
+      window.updateProfileUI({ full_name: profile.full_name || null, email: profile.email || null, phone: profile.phone || null });
+      refreshProfileButtons();
+      document.getElementById('profileSaved').hidden = false;
+    } catch (err) {
+      showDashboardAlert(t('profile.error_connection'), 'danger');
+      refreshProfileButtons();
+    }
+  });
+
+  // ---------- foto: recorte circular en canvas ----------
+  const canvas = document.getElementById('cropCanvas');
+  const ctx = canvas.getContext('2d');
+  const zoomInput = document.getElementById('cropZoom');
+  const crop = { img: null, scale: 1, x: 0, y: 0, base: 1 };
+  const cropModal = () => bootstrap.Modal.getOrCreateInstance(document.getElementById('cropModal'));
+
+  function drawCrop() {
+    const S = canvas.width;
+    ctx.clearRect(0, 0, S, S);
+    if (!crop.img) return;
+    const k = crop.base * crop.scale;
+    const w = crop.img.width * k, h = crop.img.height * k;
+    // Mantener la imagen cubriendo todo el círculo.
+    crop.x = Math.min(0, Math.max(S - w, crop.x));
+    crop.y = Math.min(0, Math.max(S - h, crop.y));
+    ctx.drawImage(crop.img, crop.x, crop.y, w, h);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.rect(0, 0, S, S);
+    ctx.arc(S / 2, S / 2, S / 2 - 4, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2 - 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  document.getElementById('avatarFile').addEventListener('change', e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      showDashboardAlert(t('account.photo_bad_type'), 'danger');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showDashboardAlert(t('account.photo_too_big'), 'danger');
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(img.src);
+      crop.img = img;
+      crop.base = canvas.width / Math.min(img.width, img.height);
+      crop.scale = 1;
+      zoomInput.value = 1;
+      crop.x = (canvas.width - img.width * crop.base) / 2;
+      crop.y = (canvas.height - img.height * crop.base) / 2;
+      drawCrop();
+      cropModal().show();
+    };
+    img.onerror = () => showDashboardAlert(t('account.photo_bad_type'), 'danger');
+    img.src = URL.createObjectURL(file);
+  });
+
+  zoomInput.addEventListener('input', () => {
+    const S = canvas.width;
+    const old = crop.base * crop.scale;
+    crop.scale = Number(zoomInput.value);
+    const k = crop.base * crop.scale;
+    // Acercar hacia el centro del círculo.
+    crop.x = S / 2 - (S / 2 - crop.x) * (k / old);
+    crop.y = S / 2 - (S / 2 - crop.y) * (k / old);
+    drawCrop();
+  });
+
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => {
+    drag = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const ratio = canvas.width / canvas.getBoundingClientRect().width;
+    crop.x += (e.clientX - drag.x) * ratio;
+    crop.y += (e.clientY - drag.y) * ratio;
+    drag = { x: e.clientX, y: e.clientY };
+    drawCrop();
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
+
+  document.getElementById('cropSave').addEventListener('click', async () => {
+    if (!crop.img) return;
+    const btn = document.getElementById('cropSave');
+    btn.disabled = true;
+    // Se envía solo el recorte (512 px); la API lo vuelve a validar y procesar.
+    const out = document.createElement('canvas');
+    out.width = out.height = 512;
+    const k = crop.base * crop.scale * (512 / canvas.width);
+    out.getContext('2d').drawImage(crop.img, crop.x * 512 / canvas.width, crop.y * 512 / canvas.width,
+      crop.img.width * k, crop.img.height * k);
+    out.toBlob(async blob => {
+      try {
+        const form = new FormData();
+        form.append('avatar', blob, 'avatar.jpg');
+        const res = await fetch(api('/avatar'), { method: 'PUT', body: form });
+        if (!res.ok) {
+          showDashboardAlert(await dashboardApiError(res, t('account.photo_error')), 'danger');
+          return;
+        }
+        const data = await res.json();
+        window.updateProfileUI({ profile_image_url: data.profile_image_url });
+        document.getElementById('removePhotoBtn').hidden = false;
+        cropModal().hide();
+      } catch (err) {
+        showDashboardAlert(t('profile.error_connection'), 'danger');
+      } finally {
+        btn.disabled = false;
+      }
+    }, 'image/jpeg', 0.92);
+  });
+
+  window.removePhoto = async () => {
+    if (!confirm(t('account.photo_remove_confirm'))) return;
+    const res = await fetch(api('/avatar'), { method: 'DELETE' });
+    if (!res.ok) {
+      showDashboardAlert(await dashboardApiError(res, t('account.photo_error')), 'danger');
+      return;
+    }
+    window.updateProfileUI({ profile_image_url: null });
+    document.getElementById('removePhotoBtn').hidden = true;
+  };
+  document.getElementById('removePhotoBtn').hidden = !me.profile_image_url;
+
+  // ---------- contraseña ----------
+  const pw = id => document.getElementById(id).value;
+  function passwordRules() {
+    const cur = pw('currentPassword'), nw = pw('newPassword'), cf = pw('confirmPassword');
+    return {
+      length: nw.length >= 12,
+      username: nw !== '' && nw.toLowerCase() !== me.username.toLowerCase(),
+      different: nw !== '' && nw !== cur,
+      match: nw !== '' && nw === cf,
+    };
+  }
+  function refreshPasswordRules() {
+    const rules = passwordRules();
+    document.querySelectorAll('.password-rules li').forEach(li => {
+      const ok = rules[li.dataset.rule];
+      li.classList.toggle('ok', ok);
+      li.querySelector('i').className = ok ? 'bi bi-check-circle-fill' : 'bi bi-circle';
+    });
+    document.getElementById('passwordSave').disabled =
+      !pw('currentPassword') || !Object.values(rules).every(Boolean);
+  }
+  ['currentPassword', 'newPassword', 'confirmPassword'].forEach(id =>
+    document.getElementById(id).addEventListener('input', refreshPasswordRules));
+  document.querySelectorAll('.password-toggle').forEach(btn => btn.addEventListener('click', () => {
+    const input = document.getElementById(btn.dataset.target);
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    btn.setAttribute('aria-label', t(show ? 'account.password_hide' : 'account.password_show'));
+  }));
+  document.getElementById('passwordForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('passwordSave');
+    btn.disabled = true;
+    try {
+      const res = await fetch(api('/password'), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password: pw('currentPassword'), new_password: pw('newPassword') }),
+      });
+      if (!res.ok) {
+        showDashboardAlert(await dashboardApiError(res, t('account.password_error')), 'danger');
+        refreshPasswordRules();
+        return;
+      }
+      clearDashboardIdentity();
+      window.location.href = '/login?reason=password-changed';
+    } catch (err) {
+      showDashboardAlert(t('profile.error_connection'), 'danger');
+      refreshPasswordRules();
+    }
+  });
+  function renderPasswordChangedAt() {
+    const el = document.getElementById('passwordChangedAt');
+    el.textContent = me.password_changed_at
+      ? `${t('account.password_changed_at')} ${formatDateTime(me.password_changed_at, { seconds: false })}`
+      : t('account.password_never_changed');
+  }
+
+  // ---------- MFA ----------
+  function renderMfa() {
+    const icon = document.getElementById('mfaIcon');
+    const state = document.getElementById('mfaState');
+    const detail = document.getElementById('mfaDetail');
+    let cls = 'off', ic = 'bi-shield', title, text;
+    if (!me.mfa_required) {
+      title = t('profile.mfa_not_required'); text = t('profile.mfa_role_not_required');
+    } else if (!me.mfa_enabled || !me.mfa_enrolled) {
+      cls = 'pending'; ic = 'bi-shield-exclamation';
+      title = t('profile.mfa_pending'); text = t('profile.mfa_pending_detail');
+    } else {
+      cls = 'on'; ic = 'bi-shield-check';
+      title = t('profile.mfa_active'); text = t('profile.mfa_admin_protected');
+      if (me.mfa_last_verified_at) text += ` ${t('profile.mfa_last_verified')} ${formatDateTime(me.mfa_last_verified_at, { seconds: false })}`;
+    }
+    icon.className = `mfa-icon is-${cls}`;
+    icon.innerHTML = `<i class="bi ${ic}"></i>`;
+    state.textContent = title;
+    detail.textContent = text;
+  }
+
+  // ---------- actividad ----------
+  const EVENT_META = {
+    login_succeeded:          ['bi-box-arrow-in-right', 'ok'],
+    mfa_login_succeeded:      ['bi-box-arrow-in-right', 'ok'],
+    mfa_enrollment_completed: ['bi-shield-check', 'ok'],
+    password_changed:         ['bi-key', 'ok'],
+    login_failed:             ['bi-x-circle', 'warn'],
+    password_change_failed:   ['bi-x-circle', 'warn'],
+    mfa_verification_failed:  ['bi-x-circle', 'warn'],
+    login_blocked:            ['bi-slash-circle', 'warn'],
+    login_lockout_triggered:  ['bi-lock', 'warn'],
+    mfa_lockout_triggered:    ['bi-lock', 'warn'],
+  };
+  let activityLoaded = false;
+  async function loadActivity(force) {
+    if (activityLoaded && !force) return;
+    const list = document.getElementById('activityList');
+    try {
+      const res = await fetch(api('/activity'));
+      if (!res.ok) throw new Error(res.status);
+      const events = await res.json();
+      activityLoaded = true;
+      if (!events.length) {
+        list.innerHTML = emptyStateHtml('bi-clock-history', t('account.activity_empty_title'), t('account.activity_empty_detail'));
+        return;
+      }
+      list.replaceChildren(...events.map(ev => {
+        const [icon, tone] = EVENT_META[ev.event_type] || ['bi-dot', 'ok'];
+        const row = document.createElement('div');
+        row.className = `activity-row is-${tone}`;
+        const i = document.createElement('span');
+        i.className = 'activity-icon';
+        i.innerHTML = `<i class="bi ${icon}" aria-hidden="true"></i>`;
+        const body = document.createElement('div');
+        body.className = 'activity-body';
+        const title = document.createElement('div');
+        title.className = 'activity-title';
+        title.textContent = t(`account.event_${ev.event_type}`);
+        const meta = document.createElement('div');
+        meta.className = 'activity-meta';
+        meta.textContent = ev.source_ip ? `${t('account.activity_from')} ${ev.source_ip}` : '';
+        body.append(title, meta);
+        const when = document.createElement('time');
+        when.className = 'activity-when';
+        when.dateTime = ev.created_at;
+        when.textContent = formatDateTime(ev.created_at, { seconds: false });
+        when.title = formatRelative(ev.created_at);
+        row.append(i, body, when);
+        return row;
+      }));
+    } catch (err) {
+      list.innerHTML = emptyStateHtml('bi-exclamation-circle', t('account.activity_error_title'), t('account.activity_error_detail'));
+    }
+  }
+
+  // ---------- preferencias ----------
+  function markSegment(id, value) {
+    document.querySelectorAll(`#${id} button`).forEach(b => {
+      const on = b.dataset.value === value;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  document.querySelectorAll('#langSegment button').forEach(b => b.addEventListener('click', () => {
+    applyLanguage(b.dataset.value);
+  }));
+  document.querySelectorAll('#themeSegment button').forEach(b => b.addEventListener('click', () => {
+    setThemePref(b.dataset.value);
+    markSegment('themeSegment', b.dataset.value);
+  }));
+  document.getElementById('resetVarsBtn').addEventListener('click', () => {
+    try { localStorage.removeItem(`dashboard_visible_vars:${me.username}`); } catch (e) { /* sin almacenamiento */ }
+    showDashboardAlert(t('account.pref_vars_done'), 'success');
+  });
+
+  function renderAll() {
+    renderPasswordChangedAt();
+    renderMfa();
+    markSegment('langSegment', window.currentLang);
+    markSegment('themeSegment', currentThemePref());
+    if (activityLoaded) { activityLoaded = false; if (!document.querySelector('[data-panel="security"]').hidden) loadActivity(); }
+  }
+  document.addEventListener('langchange', renderAll);
+
+  fillProfile();
+  renderAll();
+  showTab(location.hash.slice(1));
+});
+</script>
+{% endblock %}

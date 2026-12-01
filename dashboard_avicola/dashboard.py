@@ -4,6 +4,7 @@ from flask import (
     flash,
     jsonify,
     redirect,
+    Response,
     render_template,
     request,
     session,
@@ -234,6 +235,12 @@ class User(UserMixin, db.Model):
     )
     initials = db.Column(db.String(10))
     profile_image_url = db.Column(db.String(500))
+    # Datos de "Mi cuenta" (migración 009). La foto en sí no se mapea aquí:
+    # la sirve la API en /api/user/<id>/avatar.
+    email = db.Column(db.String(254))
+    phone = db.Column(db.String(32))
+    password_changed_at = db.Column(db.DateTime)
+    last_login_at = db.Column(db.DateTime)
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -278,6 +285,18 @@ def serialize_dashboard_user(user):
         'role': role,
         'initials': user.initials,
         'profile_image_url': user.profile_image_url,
+        'email': user.email,
+        'phone': user.phone,
+        'password_changed_at': (
+            user.password_changed_at.isoformat(timespec="seconds") + "Z"  # guardada en UTC
+            if user.password_changed_at
+            else None
+        ),
+        'last_login_at': (
+            user.last_login_at.isoformat(timespec="seconds") + "Z"
+            if user.last_login_at
+            else None
+        ),
         'mfa_required': role == 'admin',
         'mfa_enabled': bool(user.mfa_enabled),
         'mfa_enrolled': user.has_complete_mfa_enrollment(),
@@ -708,6 +727,9 @@ def login():
         session_expired=(
             request.args.get('reason') == 'session-expired'
         ),
+        password_changed=(
+            request.args.get('reason') == 'password-changed'
+        ),
     )
 
 
@@ -898,6 +920,71 @@ def proxy_user(user_id):
 
         return _proxy_json_response(r)
     except Exception as e:
+        return _dashboard_internal_error()
+
+
+# ----- Mi cuenta: foto, contraseña y actividad (la API valida y audita) -----
+@app.route('/api/user/<int:user_id>/avatar', methods=['GET', 'PUT', 'DELETE'])
+@login_required
+def proxy_user_avatar(user_id):
+    try:
+        url = f'{_api_url()}/api/user/{user_id}/avatar'
+        if request.method == 'GET':
+            r = requests.get(url, headers=_dashboard_proxy_headers(), timeout=5)
+            if r.status_code != 200 or not r.headers.get('Content-Type', '').startswith('image/'):
+                return _proxy_json_response(r)
+            response = Response(r.content, mimetype=r.headers['Content-Type'])
+            response.headers['Cache-Control'] = 'private, max-age=86400'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+        if request.method == 'DELETE':
+            r = requests.delete(url, headers=_dashboard_proxy_headers(), timeout=5)
+            return _proxy_json_response(r)
+        upload = request.files.get('avatar')
+        if upload is None:
+            return jsonify({'error': 'Falta el archivo "avatar".'}), 400
+        r = requests.put(
+            url,
+            files={'avatar': (upload.filename or 'avatar', upload.stream, upload.mimetype)},
+            headers=_dashboard_proxy_headers(),
+            timeout=15,
+        )
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/user/<int:user_id>/password', methods=['PUT'])
+@login_required
+def proxy_user_password(user_id):
+    try:
+        r = requests.put(
+            f'{_api_url()}/api/user/{user_id}/password',
+            json=request.get_json(silent=True),
+            headers=_dashboard_proxy_headers(),
+            timeout=10,
+        )
+        if r.status_code == 200:
+            # La API ya revocó todas las sesiones (session_epoch); se cierra
+            # también esta cookie para entrar con la contraseña nueva.
+            logout_user()
+            session.clear()
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/user/<int:user_id>/activity', methods=['GET'])
+@login_required
+def proxy_user_activity(user_id):
+    try:
+        r = requests.get(
+            f'{_api_url()}/api/user/{user_id}/activity',
+            headers=_dashboard_proxy_headers(),
+            timeout=5,
+        )
+        return _proxy_json_response(r)
+    except Exception:
         return _dashboard_internal_error()
 
 
@@ -1217,6 +1304,16 @@ def security_events():
     return render_template(
         'security_events.html',
         active='security_events',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
+@app.route('/account')
+@login_required
+def account():
+    return render_template(
+        'account.html',
+        active='account',
         user_data=serialize_dashboard_user(current_user),
     )
 

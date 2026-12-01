@@ -119,7 +119,7 @@
       flex-direction: column;
     }
     .sidebar.collapsed { transform: translateX(-100%); }
-    .sidebar-nav { flex: 1; }
+    .sidebar-nav { flex: 1; padding-top: 14px; }
 
     .sidebar .sidebar-link {
       color: var(--c-sidebar-mute);
@@ -227,9 +227,30 @@
       <a href="/alerts" class="topbar-action-btn alerts" title="Alertas" aria-label="Alertas">
         <i class="bi bi-bell"></i>
       </a>
-      <button class="topbar-action-btn settings" onclick="openProfileSettings()" title="Perfil" aria-label="Perfil">
-        <i class="bi bi-gear"></i>
-      </button>
+      <div class="dropdown">
+        <button class="account-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                data-i18n-aria-label="account.menu" aria-label="Cuenta">
+          <span class="avatar" data-user-avatar style="--avatar-size:32px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+          <span class="account-trigger-name d-none d-xl-inline" data-user-name></span>
+          <i class="bi bi-chevron-down account-trigger-caret d-none d-xl-inline" aria-hidden="true"></i>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end account-menu">
+          <div class="account-menu-header">
+            <span class="avatar" data-user-avatar style="--avatar-size:40px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+            <div class="min-w-0">
+              <div class="account-menu-name" data-user-name></div>
+              <div class="account-menu-role" data-user-role></div>
+            </div>
+          </div>
+          <a class="dropdown-item" href="/account"><i class="bi bi-person"></i><span data-i18n="account.menu_profile">Mi cuenta</span></a>
+          <a class="dropdown-item" href="/account#security"><i class="bi bi-shield-lock"></i><span data-i18n="account.tab_security">Seguridad</span></a>
+          <a class="dropdown-item" href="/account#preferences"><i class="bi bi-sliders"></i><span data-i18n="account.tab_preferences">Preferencias</span></a>
+          <div class="dropdown-divider"></div>
+          <form action="/logout" method="POST" onsubmit="clearDashboardIdentity()">
+            <button type="submit" class="dropdown-item"><i class="bi bi-box-arrow-right"></i><span data-i18n="nav.logout">Cerrar sesión</span></button>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -238,18 +259,6 @@
     id="overlay"></div>
 
   <div class="sidebar" id="sidebar">
-    <div class="sidebar-user">
-      <div class="sidebar-avatar" id="userAvatar" onclick="openProfileSettings()" title="Editar perfil">
-        <strong id="userInitials" style="font-size:1.15rem; color:#fff;">DG</strong>
-        <img id="userImage" src="" alt="Profile" style="width:100%; height:100%; object-fit:cover; display:none;">
-      </div>
-      <div class="sidebar-username" id="userName" title="">...</div>
-      <small class="sidebar-userrole" id="userRole" title="">...</small>
-      <button class="sidebar-edit-btn" onclick="openProfileSettings()">
-        <i class="bi bi-pencil me-1"></i><span data-i18n="profile.edit_title">Editar perfil</span>
-      </button>
-    </div>
-
     <nav class="sidebar-nav" aria-label="Navegación principal">
       <a href="/dashboard" class="sidebar-link {% if active=='dashboard' %}active{% endif %}"><i class="bi bi-speedometer2 me-2"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
       <a href="/historical" class="sidebar-link {% if active=='historical' %}active{% endif %}"><i class="bi bi-clock-history me-2"></i><span data-i18n="nav.historical">Datos Históricos</span></a>
@@ -281,48 +290,6 @@
   </div>
 
   <!-- Profile Settings Modal -->
-  <div class="modal fade" id="profileModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" data-i18n="profile.edit_title">Editar Perfil</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.name">Nombre</label>
-            <input type="text" class="form-control" id="editName" value="Dr. Gustavo" maxlength="50">
-          </div>
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.role">Rol</label>
-            <select class="form-select" id="editRole" disabled>
-              <option value="admin">Administrador</option>
-              <option value="operador">Operador</option>
-              <option value="visor">Visor</option>
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.initials">Iniciales</label>
-            <input type="text" class="form-control" id="editInitials" value="DG" maxlength="3">
-          </div>
-          <div class="mfa-status-row">
-            <div class="d-flex justify-content-between align-items-center gap-3">
-              <div>
-                <div class="form-label mb-1" data-i18n="profile.mfa_status">Estado MFA</div>
-                <small class="text-muted" id="mfaStatusDetail"></small>
-              </div>
-              <span class="badge" id="mfaStatusBadge"></span>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-i18n="profile.close">Cerrar</button>
-          <button type="button" class="btn btn-primary" onclick="saveProfile()" data-i18n="profile.save">Guardar cambios</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.js') }}"></script>
 
@@ -460,7 +427,7 @@
 
     function loadUserProfile() {
       if (currentUser) {
-        updateProfileUI(currentUser);
+        renderProfileUI(currentUser);
       }
     }
 
@@ -468,134 +435,44 @@
       return t(`roles.${role}`);
     }
 
-    function updateMfaStatus(user) {
-      const badge = document.getElementById('mfaStatusBadge');
-      const detail = document.getElementById('mfaStatusDetail');
-      if (!badge || !detail) return;
-
-      if (!user.mfa_required) {
-        badge.className = 'badge bg-secondary';
-        badge.textContent = t('profile.mfa_not_required');
-        detail.textContent = t('profile.mfa_role_not_required');
+    // Avatar: foto si existe; si no hay o no carga, queda la silueta gris
+    // (.avatar-silhouette, siempre presente debajo de la imagen).
+    function renderAvatar(el, url) {
+      const img = el.querySelector('img');
+      if (!img) return;
+      if (!url) {
+        img.hidden = true;
+        img.removeAttribute('src');
         return;
       }
-
-      if (!user.mfa_enabled || !user.mfa_enrolled) {
-        badge.className = 'badge bg-warning text-dark';
-        badge.textContent = t('profile.mfa_pending');
-        detail.textContent = t('profile.mfa_pending_detail');
-        return;
-      }
-
-      badge.className = 'badge bg-success';
-      badge.textContent = t('profile.mfa_active');
-      detail.textContent = t('profile.mfa_admin_protected');
-
-      if (user.mfa_last_verified_at) {
-        const verifiedAt = new Date(user.mfa_last_verified_at);
-        if (!Number.isNaN(verifiedAt.getTime())) {
-          detail.textContent += ` ${t('profile.mfa_last_verified')} ${formatDateTime(verifiedAt)}`;
-        }
-      }
+      img.onload = () => { img.hidden = false; };
+      img.onerror = () => { img.hidden = true; };
+      if (img.getAttribute('src') !== url) img.src = url;
     }
+    window.renderAvatar = renderAvatar;
 
-    function updateProfileUI(user) {
+    function renderProfileUI(user) {
       const fullName = user.full_name || user.username;
-      const role = user.role || 'visor';
-
-      document.getElementById('userName').innerText = fullName;
-      document.getElementById('userName').title = fullName;
-      document.getElementById('userRole').innerText = roleLabel(role);
-      document.getElementById('userRole').title = roleLabel(role);
-
-      const initialsEl = document.getElementById('userInitials');
-      const imageEl = document.getElementById('userImage');
-
-      if (user.profile_image_url) {
-        imageEl.src = user.profile_image_url;
-        imageEl.style.display = 'block';
-        initialsEl.style.display = 'none';
-      } else {
-        initialsEl.innerText = user.initials || user.username.substring(0, 2).toUpperCase();
-        initialsEl.style.display = 'block';
-        imageEl.style.display = 'none';
-      }
-
-      updateMfaStatus(user);
+      const role = roleLabel(user.role || 'visor');
+      document.querySelectorAll('[data-user-name]').forEach(el => {
+        el.textContent = fullName;
+        el.title = fullName;
+      });
+      document.querySelectorAll('[data-user-role]').forEach(el => { el.textContent = role; });
+      document.querySelectorAll('[data-user-avatar]').forEach(el => renderAvatar(el, user.profile_image_url));
     }
+    // Actualiza el usuario en memoria y vuelve a pintar nombre, rol y avatar.
+    // (No se llama igual que renderProfileUI: una función global con el
+    // mismo nombre que window.updateProfileUI se sobrescribiría a sí misma.)
+    window.updateProfileUI = (user) => {
+      currentUser = { ...currentUser, ...user };
+      localStorage.setItem('currentUser', JSON.stringify(currentUser));
+      renderProfileUI(currentUser);
+    };
 
+    // Compatibilidad: el perfil ya no es un modal, es la página "Mi cuenta".
     function openProfileSettings() {
-      if (!currentUser) return;
-
-      document.getElementById('editName').value = currentUser.full_name || '';
-
-      const roleSelect = document.getElementById('editRole');
-      const normalizedRole = String(currentUser.role || '').trim().toLowerCase();
-
-      roleSelect.value = ['admin', 'operador', 'visor'].includes(normalizedRole)
-        ? normalizedRole
-        : 'visor';
-
-      // El perfil propio no permite modificar permisos.
-      roleSelect.disabled = true;
-
-      document.getElementById('editInitials').value = currentUser.initials || '';
-
-      bootstrap.Modal.getOrCreateInstance(
-        document.getElementById('profileModal')
-      ).show();
-    }
-
-    async function saveProfile() {
-      if (!currentUser) return;
-
-      const fullName = document.getElementById('editName').value.trim();
-      const initials = document.getElementById('editInitials').value.trim();
-
-      const updates = {};
-
-      if (fullName !== (currentUser.full_name || '')) {
-        updates.full_name = fullName;
-      }
-
-      if (initials !== (currentUser.initials || '')) {
-        updates.initials = initials;
-      }
-
-      if (Object.keys(updates).length === 0) {
-        bootstrap.Modal.getOrCreateInstance(
-          document.getElementById('profileModal')
-        ).hide();
-        return;
-      }
-
-      try {
-        const res = await fetch(`${getBaseUrl()}/dashboard-api/user/${currentUser.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updates)
-        });
-
-        if (!res.ok) {
-          const message = await dashboardApiError(
-            res,
-            t('profile.error_update')
-          );
-          showDashboardAlert(message, 'danger');
-          return;
-        }
-
-        currentUser = { ...currentUser, ...updates };
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        updateProfileUI(currentUser);
-
-        bootstrap.Modal.getOrCreateInstance(
-          document.getElementById('profileModal')
-        ).hide();
-      } catch (err) {
-        console.error(err);
-        showDashboardAlert(t('profile.error_connection'), 'danger');
-      }
+      window.location.href = '/account';
     }
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -612,7 +489,7 @@
     });
 
     document.addEventListener('langchange', function () {
-      if (currentUser) updateProfileUI(currentUser);
+      if (currentUser) renderProfileUI(currentUser);
     });
 
     window.addEventListener('resize', function () {
@@ -655,6 +532,12 @@
         document.dispatchEvent(new CustomEvent('themechange', { detail: { dark } }));
       }
     }
+
+    window.setThemePref = function (pref) {
+      if (!['auto', 'light', 'dark'].includes(pref)) return;
+      try { localStorage.setItem('theme_pref', pref); } catch (e) { /* sin almacenamiento */ }
+      applyThemePref(pref);
+    };
 
     function cycleThemePref() {
       const order = ['auto', 'light', 'dark'];
