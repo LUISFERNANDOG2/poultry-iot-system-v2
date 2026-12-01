@@ -932,6 +932,32 @@ def proxy_user(user_id):
         return _dashboard_internal_error()
 
 
+# ----- Reporte (estadísticas calculadas por la API sobre todas las lecturas) -----
+@app.route('/api/report/summary', methods=['GET'])
+@login_required
+def proxy_report_summary():
+    try:
+        r = requests.get(
+            f'{_api_url()}/api/report/summary',
+            params=request.args.to_dict(),
+            headers=_dashboard_proxy_headers(),
+            timeout=15,
+        )
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/report')
+@login_required
+def report_page():
+    return render_template(
+        'report.html',
+        active='report',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
 # ----- Usuarios (solo admin; la API vuelve a comprobar el rol y audita) -----
 def _proxy_admin(method, path, with_body=False):
     try:

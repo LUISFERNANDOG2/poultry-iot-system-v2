@@ -148,3 +148,6 @@ database (a past migration passed with mocks and failed in production).
   an admin cannot act on their own account.
 - Module health: the subscriber forwards MQTT status (LWT) and heartbeat
   (uptime, `rssi_dbm`) to `POST /api/modulos/<M>/salud` with the ingest key.
+- `/report` prints to PDF from the browser; its min/avg/max and time per
+  threshold level come from `GET /api/report/summary`, computed in SQL over
+  every reading (the history endpoint is down-sampled and only feeds charts).

@@ -874,3 +874,71 @@ legend.form-label { font-size: 1rem; margin-bottom: 0.5rem; }
 .signal-dbm { color: var(--c-ink-3); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
 .tabular { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* ----- Reporte ambiental (pantalla e impresión) ----- */
+.report-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--c-ink-2); min-width: 220px; }
+.report-sheet {
+  max-width: 980px; margin: 0 auto 32px;
+  background: var(--c-surface); color: var(--c-ink);
+  border: 1px solid var(--c-line); border-radius: var(--radius-panel);
+  padding: 36px 40px;
+}
+@media (max-width: 767.98px) { .report-sheet { padding: 22px 18px; } }
+.report-head { display: flex; align-items: center; gap: 20px; padding-bottom: 18px; border-bottom: 2px solid var(--c-ink); }
+.report-logo { height: 26px; width: auto; }
+/* El SVG es negro: en modo oscuro se invierte en pantalla; el PDF sale en claro. */
+[data-bs-theme="dark"] .report-logo { filter: invert(1) brightness(0.92); }
+.report-head-text { margin-left: auto; text-align: right; }
+.report-title { font-family: 'Barlow Semi Condensed', 'Inter', sans-serif; font-size: 1.5rem; font-weight: 600; margin: 0; }
+.report-where { margin: 2px 0 0; color: var(--c-ink-2); font-size: 0.9rem; }
+.report-meta {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+  margin: 18px 0 26px; padding: 0;
+}
+@media (max-width: 767.98px) { .report-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.report-meta dt { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-ink-3); }
+.report-meta dd { margin: 2px 0 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+.report-section { margin-bottom: 26px; }
+.report-h2 { font-family: 'Barlow Semi Condensed', 'Inter', sans-serif; font-size: 1.15rem; font-weight: 600; margin-bottom: 10px; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.report-table th, .report-table td { padding: 9px 10px; border-bottom: 1px solid var(--c-line); text-align: left; vertical-align: middle; }
+.report-table thead th { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-ink-3); border-bottom: 1px solid var(--c-line-strong); }
+.report-table tbody th { font-weight: 600; white-space: nowrap; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.report-table .unit { font-weight: 400; color: var(--c-ink-3); font-size: 0.8rem; margin-left: 2px; }
+.report-loading { text-align: center; color: var(--c-ink-3); padding: 24px; }
+.level-cell { min-width: 220px; }
+.level-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--c-surface-2); gap: 2px; }
+.level-bar .lv { display: block; height: 100%; min-width: 3px; }
+.lv-ok, .sw-ok { background: var(--c-line-strong); }
+.lv-warn, .sw-warn { background: var(--s-warn); }
+.lv-serious, .sw-serious { background: var(--s-serious); }
+.lv-crit, .sw-crit { background: var(--s-crit); }
+.level-text { display: block; margin-top: 4px; font-size: 0.75rem; color: var(--c-ink-2); }
+.report-legend { display: flex; gap: 16px; flex-wrap: wrap; list-style: none; padding: 0; margin: 10px 0 0; font-size: 0.78rem; color: var(--c-ink-2); }
+.report-legend li { display: flex; align-items: center; gap: 6px; }
+.report-legend .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.report-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+@media (max-width: 767.98px) { .report-charts { grid-template-columns: 1fr; } }
+.report-chart { margin: 0; break-inside: avoid; }
+.report-chart figcaption { font-weight: 600; font-size: 0.88rem; margin-bottom: 4px; }
+.report-chart .unit { font-weight: 400; color: var(--c-ink-3); font-size: 0.78rem; }
+.report-foot {
+  display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--c-line);
+  font-size: 0.75rem; color: var(--c-ink-3);
+}
+
+@media print {
+  @page { size: A4; margin: 14mm 12mm; }
+  html, body { background: #fff !important; }
+  .topbar, .sidebar, .sidebar-overlay, .no-print, #globalApiAlert { display: none !important; }
+  .content { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; }
+  .report-sheet { border: 0; border-radius: 0; padding: 0; max-width: none; margin: 0; }
+  .report-table tr, .report-chart, .report-head, .report-meta { break-inside: avoid; }
+  .report-h2 { break-after: avoid; }
+  /* Chart.js no se redimensiona al imprimir: el lienzo se escala al ancho
+     de la columna (se dibuja a 2x, así no se pixela). */
+  .report-chart canvas { width: 100% !important; height: auto !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+

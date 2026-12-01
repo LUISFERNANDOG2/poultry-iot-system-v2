@@ -2931,6 +2931,99 @@ def admin_reset_mfa(user_id):
     return jsonify({'msg': 'Verificación en dos pasos restablecida.', 'user': serialize_user_admin(user)})
 
 
+# ---------------------------------------------------------------------------
+# Reporte: estadísticas sobre TODAS las lecturas del periodo (sin muestreo)
+# ---------------------------------------------------------------------------
+REPORT_RANGES = {'24h': timedelta(hours=24), '7d': timedelta(days=7), '30d': timedelta(days=30)}
+REPORT_VARIABLES = (
+    # (clave del reporte, columna, variable de umbral)
+    ('temperatura', 'temperatura', 'temperatura'),
+    ('humedad', 'humedad', 'humedad'),
+    ('amoniaco', 'amoniaco', 'amoniaco'),
+    ('co', 'co', 'co'),
+    ('co2', 'co2', 'co2'),
+    ('oxigeno', 'oxigeno', 'oxigeno'),
+    ('velocidad_aire', 'velocidad_aire', None),
+)
+
+
+@app.route('/api/report/summary', methods=['GET'])
+@limiter.limit(ALERT_QUERY_RATE_LIMIT)
+@auth_required()
+def report_summary():
+    range_param = request.args.get('range', '24h')
+    module = request.args.get('house', 'all')
+    now = datetime.utcnow()
+    if range_param == 'custom':
+        try:
+            start = parse_client_datetime(request.args.get('from', ''))
+            end = parse_client_datetime(request.args.get('to', ''))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Rango personalizado inválido.'}), 400
+        if end <= start or end - start > timedelta(days=366):
+            return jsonify({'error': 'El rango debe ser de hasta un año.'}), 400
+    elif range_param in REPORT_RANGES:
+        start, end = now - REPORT_RANGES[range_param], now
+    else:
+        return jsonify({'error': 'Rango no permitido.'}), 400
+
+    base = Lectura.query.filter(Lectura.hora >= start, Lectura.hora <= end)
+    if module and module != 'all':
+        base = base.filter(Lectura.modulo == module)
+
+    thresholds = {u.variable: u for u in Umbral.query.all()}
+    variables = {}
+    for key, column_name, threshold_var in REPORT_VARIABLES:
+        col = getattr(Lectura, column_name)
+        stats = [db.func.count(col), db.func.min(col), db.func.avg(col), db.func.max(col)]
+        u = thresholds.get(threshold_var) if threshold_var else None
+        if u is not None:
+            lower = threshold_var in UMBRAL_LOWER_IS_WORSE
+            reached = (lambda lim: col <= lim) if lower else (lambda lim: col >= lim)
+            case = lambda cond: db.func.sum(db.case((cond, 1), else_=0))
+            stats += [
+                case(db.and_(col.isnot(None), db.not_(reached(u.valor_medio)))),
+                case(db.and_(reached(u.valor_medio), db.not_(reached(u.valor_alto)))),
+                case(db.and_(reached(u.valor_alto), db.not_(reached(u.valor_grave)))),
+                case(reached(u.valor_grave)),
+            ]
+        row = base.with_entities(*stats).one()
+        n = int(row[0] or 0)
+        entry = {
+            'n': n,
+            'min': float(row[1]) if row[1] is not None else None,
+            'avg': float(row[2]) if row[2] is not None else None,
+            'max': float(row[3]) if row[3] is not None else None,
+            'states': None,
+        }
+        if u is not None and n:
+            entry['states'] = {
+                'ok': int(row[4] or 0), 'warn': int(row[5] or 0),
+                'serious': int(row[6] or 0), 'crit': int(row[7] or 0),
+            }
+            entry['thresholds'] = {
+                'medio': u.valor_medio, 'alto': u.valor_alto, 'grave': u.valor_grave,
+                'direccion': umbral_direction(threshold_var),
+            }
+        variables[key] = entry
+
+    first_last = base.with_entities(db.func.min(Lectura.hora), db.func.max(Lectura.hora), db.func.count()).one()
+    alerts = Alerta.query.filter(Alerta.timestamp >= start, Alerta.timestamp <= end)
+    if module and module != 'all':
+        alerts = alerts.filter(Alerta.modulo == module)
+    alert_counts = dict(
+        alerts.with_entities(Alerta.prioridad, db.func.count()).group_by(Alerta.prioridad).all()
+    )
+    return jsonify({
+        'range': {'start': utc_iso(start), 'end': utc_iso(end)},
+        'module': module or 'all',
+        'readings': int(first_last[2] or 0),
+        'first_reading': utc_iso(first_last[0]),
+        'last_reading': utc_iso(first_last[1]),
+        'variables': variables,
+        'alerts': {'critical': int(alert_counts.get('critical', 0)), 'warning': int(alert_counts.get('warning', 0))},
+    })
+
 
 # Thresholds Endpoints
 @app.route('/api/umbrales', methods=['GET'])

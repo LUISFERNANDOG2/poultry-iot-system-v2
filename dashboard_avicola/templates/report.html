@@ -1,0 +1,289 @@
+{% extends 'base.html' %}
+{% block title %}Reporte{% endblock %}
+{% block content %}
+
+<div class="report-controls no-print">
+  <div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-3">
+    <div>
+      <h3 class="mb-1"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-i18n="report.title">Reporte ambiental</span></h3>
+      <p class="text-muted mb-0" data-i18n="report.subtitle">Resumen de un periodo para compartir o imprimir.</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn-primary btn-sm" id="printBtn" disabled>
+        <i class="bi bi-download me-1"></i><span data-i18n="report.download">Descargar PDF</span>
+      </button>
+    </div>
+  </div>
+  <div class="card mb-4">
+    <div class="card-body users-toolbar">
+      <label class="report-field">
+        <span data-i18n="report.module">Módulo</span>
+        <select class="form-select form-select-sm" id="reportModule"></select>
+      </label>
+      <label class="report-field">
+        <span data-i18n="report.period">Periodo</span>
+        <select class="form-select form-select-sm" id="reportRange">
+          <option value="24h" data-i18n="historical.range_24h">Últimas 24 horas</option>
+          <option value="7d" data-i18n="historical.range_7d">Últimos 7 días</option>
+          <option value="30d" data-i18n="historical.range_30d">Últimos 30 días</option>
+        </select>
+      </label>
+    </div>
+  </div>
+</div>
+
+<article class="report-sheet" id="reportSheet" aria-live="polite">
+  <header class="report-head">
+    <img class="report-logo" src="{{ url_for('static', filename='img/avismartfarm-wordmark.svg') }}" alt="AviSmartFarm">
+    <div class="report-head-text">
+      <h1 class="report-title" data-i18n="report.title">Reporte ambiental</h1>
+      <p class="report-where" id="reportWhere"></p>
+    </div>
+  </header>
+
+  <dl class="report-meta">
+    <div><dt data-i18n="report.period">Periodo</dt><dd id="metaPeriod">—</dd></div>
+    <div><dt data-i18n="report.readings">Lecturas</dt><dd id="metaReadings">—</dd></div>
+    <div><dt data-i18n="report.alerts">Alertas</dt><dd id="metaAlerts">—</dd></div>
+    <div><dt data-i18n="report.generated">Generado</dt><dd id="metaGenerated">—</dd></div>
+  </dl>
+
+  <section class="report-section">
+    <h2 class="report-h2" data-i18n="report.summary">Resumen por variable</h2>
+    <div class="table-responsive">
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th data-i18n="report.col_variable">Variable</th>
+            <th class="num" data-i18n="report.col_min">Mín.</th>
+            <th class="num" data-i18n="report.col_avg">Prom.</th>
+            <th class="num" data-i18n="report.col_max">Máx.</th>
+            <th data-i18n="report.col_time">Tiempo por nivel</th>
+          </tr>
+        </thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+    <ul class="report-legend" aria-hidden="true">
+      <li><span class="sw sw-ok"></span><span data-i18n="report.level_ok">En rango</span></li>
+      <li><span class="sw sw-warn"></span><span data-i18n="status.level_warn">Precaución</span></li>
+      <li><span class="sw sw-serious"></span><span data-i18n="status.level_serious">Peligro</span></li>
+      <li><span class="sw sw-crit"></span><span data-i18n="status.level_crit">Crítico</span></li>
+    </ul>
+  </section>
+
+  <section class="report-section report-charts-section">
+    <h2 class="report-h2" data-i18n="report.trends">Tendencias</h2>
+    <div class="report-charts" id="reportCharts"></div>
+    <p class="chart-caption" id="reportChartsCaption"></p>
+  </section>
+
+  <footer class="report-foot">
+    <span data-i18n="report.footer">AviSmartFarm · Sistema de Monitoreo de Granjas Avícolas</span>
+    <span data-i18n="report.footer_note">Mín., Prom. y Máx. se calculan con todas las lecturas del periodo.</span>
+  </footer>
+</article>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const VARS = [
+    { key: 'temperatura',    hist: 'temperature',  label: 'dashboard.card_temp',         unit: '°C',     dec: 1 },
+    { key: 'humedad',        hist: 'humidity',     label: 'dashboard.card_hum',          unit: '%',      dec: 1 },
+    { key: 'amoniaco',       hist: 'ammonia',      label: 'dashboard.card_ammonia',      unit: 'ppm',    dec: 1 },
+    { key: 'co',             hist: 'co',           label: 'dashboard.card_co',           unit: 'ppm',    dec: 1 },
+    { key: 'co2',            hist: 'co2',          label: 'dashboard.card_co2',          unit: 'ppm',    dec: 0 },
+    { key: 'oxigeno',        hist: 'oxygen',       label: 'dashboard.card_oxygen',       unit: '% vol.', dec: 1 },
+    { key: 'velocidad_aire', hist: 'air_velocity', label: 'dashboard.card_air_velocity', unit: 'm/s',    dec: 1 },
+  ];
+  const BUCKET = { '24h': 15 * 60e3, '7d': 2 * 3600e3, '30d': 6 * 3600e3 };
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  let modules = [], summary = null, history = null, charts = [];
+
+  async function loadModules() {
+    const sel = document.getElementById('reportModule');
+    try {
+      const res = await fetch('/api/modulos');
+      modules = res.ok ? await res.json() : [];
+    } catch (e) { modules = []; }
+    sel.innerHTML = `<option value="all">${esc(t('report.all_modules'))}</option>` + modules.map(m =>
+      `<option value="${esc(m.codigo)}">${esc(m.codigo)}${m.nave ? ` · ${esc(m.nave.nombre)}` : ''}${m.nombre ? ` (${esc(m.nombre)})` : ''}</option>`).join('');
+    // Por defecto, el módulo con la lectura más reciente.
+    const latest = [...modules].filter(m => m.ultima_lectura)
+      .sort((a, b) => new Date(b.ultima_lectura) - new Date(a.ultima_lectura))[0];
+    if (latest) sel.value = latest.codigo;
+  }
+
+  async function load() {
+    const module = document.getElementById('reportModule').value;
+    const range = document.getElementById('reportRange').value;
+    document.getElementById('printBtn').disabled = true;
+    document.getElementById('summaryBody').innerHTML =
+      `<tr><td colspan="5" class="report-loading">${esc(t('report.loading'))}</td></tr>`;
+    try {
+      const q = new URLSearchParams({ range, house: module });
+      const [s, h] = await Promise.all([
+        fetch(`/api/report/summary?${q}`).then(r => r.ok ? r.json() : Promise.reject(r)),
+        fetch(`/api/historical?${q}`).then(r => r.ok ? r.json() : Promise.reject(r)),
+      ]);
+      summary = s; history = h;
+      render();
+      document.getElementById('printBtn').disabled = !summary.readings;
+    } catch (err) {
+      const msg = err instanceof Response ? await dashboardApiError(err, t('report.error')) : t('report.error');
+      document.getElementById('summaryBody').innerHTML =
+        `<tr><td colspan="5">${emptyStateHtml('bi-exclamation-circle', t('report.error'), msg)}</td></tr>`;
+    }
+  }
+
+  function fmt(v, dec) { return v === null || v === undefined ? '—' : Number(v).toFixed(dec); }
+
+  function render() {
+    if (!summary) return;
+    const module = document.getElementById('reportModule').value;
+    const m = modules.find(x => x.codigo === module);
+    document.getElementById('reportWhere').textContent = module === 'all'
+      ? t('report.all_modules')
+      : [m && m.granja && m.granja.nombre, m && m.nave && m.nave.nombre, m ? `${m.codigo}${m.nombre ? ` · ${m.nombre}` : ''}` : module]
+          .filter(Boolean).join(' / ');
+    document.getElementById('metaPeriod').textContent =
+      `${formatDateTime(summary.range.start, { seconds: false })} – ${formatDateTime(summary.range.end, { seconds: false })}`;
+    document.getElementById('metaReadings').textContent = summary.readings.toLocaleString('es-MX');
+    const a = summary.alerts;
+    document.getElementById('metaAlerts').textContent =
+      `${a.critical} ${t('report.alerts_crit')} · ${a.warning} ${t('report.alerts_high')}`;
+    document.getElementById('metaGenerated').textContent = formatDateTime(new Date(), { seconds: false });
+
+    const rows = VARS.filter(v => summary.variables[v.key] && summary.variables[v.key].n > 0);
+    const body = document.getElementById('summaryBody');
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="5">${emptyStateHtml('bi-inbox', t('report.empty_title'), t('report.empty_detail'))}</td></tr>`;
+      renderCharts([]);
+      return;
+    }
+    body.innerHTML = rows.map(v => {
+      const s = summary.variables[v.key];
+      let bar = `<span class="text-muted">${esc(t('report.no_threshold'))}</span>`;
+      if (s.states) {
+        const total = s.n;
+        const parts = ['ok', 'warn', 'serious', 'crit'].map(k => ({ k, n: s.states[k], pct: 100 * s.states[k] / total }));
+        const okPct = parts[0].pct;
+        bar = `<div class="level-bar" role="img" aria-label="${esc(parts.map(p => `${t(p.k === 'ok' ? 'report.level_ok' : 'status.level_' + p.k)} ${p.pct.toFixed(0)}%`).join(', '))}">${
+          parts.filter(p => p.n).map(p => `<span class="lv lv-${p.k}" style="width:${p.pct}%"></span>`).join('')
+        }</div><span class="level-text">${esc(t('report.in_range_pct').replace('{pct}', okPct.toFixed(okPct >= 99.5 || okPct < 1 ? 0 : 1)))}</span>`;
+      }
+      return `<tr>
+        <th scope="row">${esc(t(v.label))} <span class="unit">${esc(v.unit)}</span></th>
+        <td class="num">${fmt(s.min, v.dec)}</td>
+        <td class="num">${fmt(s.avg, v.dec)}</td>
+        <td class="num">${fmt(s.max, v.dec)}</td>
+        <td class="level-cell">${bar}</td>
+      </tr>`;
+    }).join('');
+    renderCharts(rows);
+  }
+
+  // Pequeños múltiplos: promedio por intervalo y banda mín–máx de cada variable.
+  function renderCharts(rows) {
+    charts.forEach(c => c.destroy());
+    charts = [];
+    const wrap = document.getElementById('reportCharts');
+    wrap.innerHTML = '';
+    const range = document.getElementById('reportRange').value;
+    const bucket = BUCKET[range];
+    document.getElementById('reportChartsCaption').textContent = rows.length
+      ? t('report.charts_caption').replace('{interval}', bucket >= 3600e3 ? `${bucket / 3600e3} h` : `${bucket / 60e3} min`)
+      : '';
+    rows.forEach(v => {
+      const ts = history.timestamps || [], vals = history[v.hist] || [];
+      const buckets = new Map();
+      ts.forEach((stamp, i) => {
+        const y = vals[i];
+        if (y === null || y === undefined || !Number.isFinite(Number(y))) return;
+        const k = Math.floor(new Date(stamp).getTime() / bucket) * bucket;
+        const b = buckets.get(k) || { s: 0, n: 0, min: Infinity, max: -Infinity };
+        b.s += Number(y); b.n++; b.min = Math.min(b.min, y); b.max = Math.max(b.max, y);
+        buckets.set(k, b);
+      });
+      const pts = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
+      const series = [], lo = [], hi = [];
+      pts.forEach(([k, b], i) => {
+        if (i > 0 && k - pts[i - 1][0] > bucket * 1.5) {
+          series.push({ x: k - 1, y: null }); lo.push({ x: k - 1, y: null }); hi.push({ x: k - 1, y: null });
+        }
+        const x = k + bucket / 2;
+        series.push({ x, y: b.s / b.n }); lo.push({ x, y: b.min }); hi.push({ x, y: b.max });
+      });
+      const fig = document.createElement('figure');
+      fig.className = 'report-chart';
+      fig.innerHTML = `<figcaption>${esc(t(v.label))} <span class="unit">${esc(v.unit)}</span></figcaption><canvas></canvas>`;
+      wrap.appendChild(fig);
+      const color = css('--c-data');
+      const th = summary.variables[v.key].thresholds;
+      charts.push(new Chart(fig.querySelector('canvas'), {
+        type: 'line',
+        data: { datasets: [
+          { data: hi, borderWidth: 0, pointRadius: 0, fill: false, spanGaps: false },
+          { data: lo, borderWidth: 0, pointRadius: 0, fill: '-1', spanGaps: false, backgroundColor: color + '24' },
+          { data: series, borderColor: color, borderWidth: 1.75, pointRadius: 0, tension: 0.25, spanGaps: false, fill: false },
+        ] },
+        plugins: [{
+          id: 'reportThreshold',
+          afterDatasetsDraw(chart) {
+            if (!th) return;
+            const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+            const py = y.getPixelForValue(th.medio);
+            if (py < top || py > bottom) return;
+            ctx.save(); ctx.strokeStyle = css('--s-warn'); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.25;
+            ctx.beginPath(); ctx.moveTo(left, py); ctx.lineTo(right, py); ctx.stroke(); ctx.restore();
+          },
+        }],
+        options: {
+          animation: false, responsive: true, maintainAspectRatio: true, aspectRatio: 2.4,
+          devicePixelRatio: Math.max(2, window.devicePixelRatio || 1),   // nítido al imprimir
+          events: [],
+          plugins: { legend: { display: false }, tooltip: { enabled: false } },
+          scales: {
+            x: {
+              type: 'time',
+              min: new Date(summary.range.start).getTime(), max: new Date(summary.range.end).getTime(),
+              adapters: { date: { locale: window.currentLang === 'en' ? 'en' : 'es' } },
+              time: { displayFormats: { minute: 'HH:mm', hour: 'HH:mm', day: 'd MMM', week: 'd MMM' } },
+              ticks: { maxRotation: 0, maxTicksLimit: 5, includeBounds: false, major: { enabled: true }, color: css('--c-ink-2'), font: { size: 12 } },
+              grid: { display: false }, border: { color: css('--c-line') },
+            },
+            y: {
+              ticks: { maxTicksLimit: 4, color: css('--c-ink-2'), font: { size: 12 } },
+              grid: { color: css('--c-grid') }, border: { display: false },
+            },
+          },
+        },
+      }));
+    });
+  }
+
+  // El PDF siempre sale en claro, aunque la pantalla esté en modo oscuro.
+  let themeBeforePrint = null;
+  window.addEventListener('beforeprint', () => {
+    const root = document.documentElement;
+    themeBeforePrint = root.getAttribute('data-bs-theme');
+    if (themeBeforePrint !== 'light') { root.setAttribute('data-bs-theme', 'light'); render(); }
+    charts.forEach(c => c.resize());
+  });
+  window.addEventListener('afterprint', () => {
+    if (themeBeforePrint && themeBeforePrint !== 'light') {
+      document.documentElement.setAttribute('data-bs-theme', themeBeforePrint);
+      render();
+    }
+    themeBeforePrint = null;
+  });
+  document.getElementById('printBtn').addEventListener('click', () => window.print());
+  document.getElementById('reportModule').addEventListener('change', load);
+  document.getElementById('reportRange').addEventListener('change', load);
+  document.addEventListener('themechange', render);
+  document.addEventListener('langchange', render);
+
+  loadModules().then(load);
+});
+</script>
+{% endblock %}
