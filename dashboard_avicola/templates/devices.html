@@ -149,7 +149,10 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function loadAll() {
-  await Promise.all([loadGranjas(), loadNaves(), loadModulos()]);
+  // Los módulos se pintan con la lista de naves (selector "Asignar nave"):
+  // cargarlos en paralelo mostraba "Sin asignar" si llegaban antes que las naves.
+  await Promise.all([loadGranjas(), loadNaves()]);
+  await loadModulos();
 }
 
 // ============================================================
