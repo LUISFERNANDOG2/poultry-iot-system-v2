@@ -323,9 +323,9 @@ document.addEventListener('DOMContentLoaded', () => {
       showDashboardAlert(t('account.photo_too_big'), 'danger');
       return;
     }
+    // Se lee como data: URL: la CSP de Nginx (img-src 'self' data:) bloquea blob:.
     const img = new Image();
     img.onload = () => {
-      URL.revokeObjectURL(img.src);
       crop.img = img;
       crop.base = canvas.width / Math.min(img.width, img.height);
       crop.scale = 1;
@@ -336,7 +336,10 @@ document.addEventListener('DOMContentLoaded', () => {
       cropModal().show();
     };
     img.onerror = () => showDashboardAlert(t('account.photo_bad_type'), 'danger');
-    img.src = URL.createObjectURL(file);
+    const reader = new FileReader();
+    reader.onload = () => { img.src = reader.result; };
+    reader.onerror = () => showDashboardAlert(t('account.photo_bad_type'), 'danger');
+    reader.readAsDataURL(file);
   });
 
   zoomInput.addEventListener('input', () => {
