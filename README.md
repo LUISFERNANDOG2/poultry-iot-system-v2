@@ -15,8 +15,9 @@ Framework 2.0 and are measured with an included penetration-testing harness.
 
 ![Live dashboard](docs/images/dashboard.png)
 
-<sub>Screenshots show the system running end to end with two simulated nodes
-(`scripts/simulate_raspberry_node.py`), not field data.</sub>
+<sub>Screenshots show the system running on a Raspberry Pi 4 (farm profile)
+with one ESP32 sensor node, December 2026. The values in the live view come
+from a test with the node indoors, not from a broiler house.</sub>
 
 ## Contents
 
@@ -35,20 +36,31 @@ Framework 2.0 and are measured with an included penetration-testing harness.
 
 ## Features
 
-- **Live monitoring** of seven variables per module, with ▲/▼ trend
-  indicators, per-variable charts and an optional air-velocity panel for nodes
-  that have an anemometer.
-- **History** by module and time range (from the last minute to 90 days, or a custom range),
-  with sortable tables, threshold colouring and CSV export.
-- **Alerts** when a variable crosses its high or critical threshold, with
-  acknowledge/resolve workflow and optional Telegram notification.
+- **Live monitoring** of seven variables per module. A status band says at a
+  glance whether everything is in range; a card only takes a colour when its
+  value reaches caution, danger or critical, always with an icon and text.
+  Charts use a real time axis, draw the thresholds and leave gaps where the
+  node sent nothing. Each user chooses which variables to show.
+- **History** by module and time range (from the last minute to 90 days, or a
+  custom range): per-module series with average and min-max band, sortable
+  tables, threshold colouring and CSV export.
+- **Alerts** when a variable reaches its danger or critical threshold (oxygen
+  when it drops below), with a bell in the top bar, acknowledge/resolve
+  workflow and optional Telegram notification.
+- **Printable report** per module and period: min, average and max of each
+  variable, time spent at each threshold level and alert counts, saved to PDF
+  from the browser.
 - **Farm structure**: farms, houses with flock start date and week of age, and
-  IoT modules assigned to each house; node online/offline status and heartbeat.
+  IoT modules assigned to each house, with online/offline status, Wi-Fi
+  signal and uptime reported by each node.
+- **User administration** for administrators (create, change role, reset
+  password or second factor, deactivate) and a **My account** page (photo,
+  contact details, password, recent activity).
 - **Security events** page with the audit trail of logins, MFA, privileged
   actions and rejected MQTT messages.
-- **Bilingual interface** (Spanish and English).
-- **Runs offline inside the farm**: no CDN, every front-end library is served
-  by the server itself.
+- **Light and dark themes** and a **bilingual interface** (Spanish and English).
+- **Runs offline inside the farm**: no CDN, every front-end library and font is
+  served by the server itself.
 
 ## Architecture
 
@@ -96,8 +108,12 @@ TLS port is also published on the local network for the nodes.
 | Historical data | Alerts |
 |---|---|
 | ![Historical data](docs/images/historical.png) | ![Alerts](docs/images/alerts.png) |
-| **Houses and modules** | **Security events** |
-| ![Houses and modules](docs/images/devices.png) | ![Security events](docs/images/security_events.png) |
+| **Environmental report** | **Houses and modules** |
+| ![Environmental report](docs/images/report.png) | ![Houses and modules](docs/images/devices.png) |
+| **Users** | **Security events** |
+| ![Users](docs/images/users.png) | ![Security events](docs/images/security_events.png) |
+| **Dark theme** | |
+| ![Live dashboard, dark theme](docs/images/dashboard-dark.png) | |
 
 <p align="center"><img src="docs/images/mfa.png" alt="Second factor (TOTP) at sign-in" width="420"><br/><sub>Administrators sign in with a TOTP second factor.</sub></p>
 
@@ -179,13 +195,26 @@ Restrict port 8883 to that network with the host firewall.
 
 ## Sensor nodes
 
-**ESP32 firmware** (`Modulos_IoT/firmware_modulo_iot_json/`). Copy
-`config.example.h` to `config.h` (ignored by git), fill in the Wi-Fi network,
-broker address, MQTT credentials and the broker CA certificate, and build with
-the Arduino ESP32 core and the libraries listed in the sketch header. The node
-gets the time over NTP, publishes over TLS and sends `null` for any gas
-channel whose calibration constant is still 0, so raw ADC counts never reach
-the database as ppm.
+**ESP32 firmware** (`Modulos_IoT/firmware_modulo_iot_json/`). Node v1 uses
+sensors that report physical units themselves:
+
+| Sensor | Variable | Interface |
+|---|---|---|
+| Sensirion SHT31 | temperature, humidity | I²C |
+| Winsen MH-Z19C (NDIR) | CO₂ | UART |
+| Winsen ZE07-CO (electrochemical) | CO | UART |
+| DFRobot SEN0469 (electrochemical) | NH₃ | I²C |
+| Grove ME2-O2, analog anemometer | O₂, air velocity | analog, optional |
+
+Copy `config.example.h` to `config.h` (ignored by git), fill in the Wi-Fi
+network, broker address, MQTT credentials and the broker CA certificate, and
+build with the Arduino ESP32 core and the libraries listed in the sketch
+header (the SEN0469 library is included in `src/`). The node gets the time over
+NTP, publishes over TLS and sends `null` for an optional sensor that is absent
+or not answering. It publishes nothing during the 3 min MH-Z19C warm-up,
+because CO₂ is required. On networks where the broker address changes, the
+node can find it by mDNS (`MQTT_MDNS_HOST`) and still verify its certificate
+against a fixed name (`MQTT_TLS_NAME`).
 
 **Simulator** for end-to-end tests without hardware:
 
@@ -213,8 +242,8 @@ Topic `sensor/modulo<N>/data` (stored as module `M<N>`), JSON payload:
 
 Optional keys may be missing or `null`; a value outside its range rejects the
 whole reading. Nodes also publish `online`/`offline` (retained, with last will)
-to `sensor/modulo<N>/status` and `{"timestamp", "uptime_seconds"}` to
-`sensor/modulo<N>/heartbeat`. All timestamps are stored and returned in UTC
+to `sensor/modulo<N>/status` and `{"timestamp", "uptime_seconds", "rssi_dbm"}`
+to `sensor/modulo<N>/heartbeat`. All timestamps are stored and returned in UTC
 (`...Z`); the browser shows local time.
 
 ## Development and tests

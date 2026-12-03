@@ -19,7 +19,7 @@ Deployment context: Querétaro, México, 1,820 m above sea level.
 
 | Layer | Technology |
 |---|---|
-| Node firmware | ESP32 + PubSubClient + ArduinoJson 7, config in `config.h` (`Modulos_IoT/`) |
+| Node firmware | ESP32 + PubSubClient + ArduinoJson 7 + Adafruit SHT31; SEN0469 (NH3) lib vendored in `src/`; MH-Z19C/ZE07-CO raw UART; config in `config.h` (`Modulos_IoT/`) |
 | Broker | Eclipse Mosquitto 2: auth + ACL, MQTTS on 8883, 1883 only on the container's localhost |
 | API | Flask + SQLAlchemy on Gunicorn, port 5000 |
 | Dashboard | Flask (server-rendered) + Bootstrap 5.3 + Chart.js 4.4 + Luxon + flatpickr, port 5001 |
@@ -56,7 +56,7 @@ api_avicola/mqtt_subscriber.py  MQTT → validation → queue → POST /lecturas
 api_avicola/mfa_security.py     TOTP + Fernet-encrypted secrets
 dashboard_avicola/dashboard.py  Dashboard routes and authenticated proxy to the API
 dashboard_avicola/static/js/    dashboard.js (live data, charts, thresholds), i18n.js (ES/EN)
-scripts/migrations/             SQL migrations 001-008, applied manually in order
+scripts/migrations/             SQL migrations 001-011, applied manually in order
 scripts/simulate_raspberry_node.py  MQTTS node simulator used for end-to-end tests
 Pentesting/                     Harness T01-T16 (E0 baseline vs E1 hardened)
 local_tests/                    pytest suite (real SQLite schema, no DB mocks)
@@ -83,10 +83,13 @@ dashboard sends custom ranges in UTC. Never return a naive `isoformat()` to
 the browser: it reads it as local time (6 h off in Querétaro).
 
 Gas values must arrive in ppm. The firmware in `Modulos_IoT/` follows this
-contract (MQTTS, NTP time, `id_lectura`, LWT, heartbeat) and sends `null` for
-any gas channel whose calibration constant in `config.h` is still 0, and for
-any optional value outside its range (one out-of-range value rejects the whole
-reading). It has not been compiled in CI; build it with the Arduino ESP32 core.
+contract (MQTTS, NTP time, `id_lectura`, LWT, heartbeat). Its gas sensors
+report ppm themselves (MH-Z19C NDIR CO2, ZE07-CO and SEN0469 NH3
+electrochemical); it sends `null` for an optional sensor that is absent or not
+answering (checksum/ID checked) and for any optional value outside its range
+(one out-of-range value rejects the whole reading). No reading is published
+during the MH-Z19C 3 min warm-up, because `co2` is required. It has not been
+compiled in CI; build it with the Arduino ESP32 core.
 
 ## Roles
 
@@ -111,7 +114,42 @@ database (a past migration passed with mocks and failed in production).
 
 - Effective temperature is not computed. Air velocity is shown on its own
   until the farm confirms which index or table it uses.
-- Air velocity is behind a dashboard toggle because not every node has an
-  anemometer.
+- Each user chooses which variables the dashboard shows ("Variables visibles":
+  cards and charts). It is display only: readings are still stored and alerts
+  still fire for hidden variables. The choice is kept in the browser per
+  username (`dashboard_visible_vars:<user>`); air velocity starts hidden
+  because not every node has an anemometer.
+- Sensor cards sit in an equal-column grid whose column count depends on the
+  visible cards and the width (`layoutSensorGrid()`), never on the values.
+- Oxygen is the one variable whose risk is LOW (`UMBRAL_LOWER_IS_WORSE` in the
+  API): its thresholds descend (medio > alto > grave, defaults 19.5/19/18 %
+  vol.) and alert at or below them. `GET /api/umbrales` returns `direccion`
+  (`sube`/`baja`); every UI that evaluates thresholds must honour it.
+- Design system in `dashboard_avicola/static/css/theme.css`: color tokens for
+  light and dark (`<html data-bs-theme>`, set before paint by an inline script;
+  preference `theme_pref` = auto/light/dark per browser). "Color is earned":
+  in-range values are neutral; only caution / danger / critical (medio / alto /
+  grave) get the reserved status colors, always with icon + text. Use the
+  `--c-*` / `--s-*` tokens, never hard-coded hex, so dark mode keeps working.
+  Fonts are vendored (Inter, Barlow Semi Condensed; CSP `font-src 'self'`).
 - The dashboard shows gas values in ppm as stored; there is no client-side
   sensor calibration in the live cards.
+- Dates and times use one format everywhere (`formatDateTime()` in i18n.js:
+  dd/mm/aaaa HH:mm:ss, 24 h). Charts use a real time axis with gaps where the
+  node sent nothing; long ranges show the average per interval with a min-max
+  band, one series per module (`--c-series-1..4`, validated palette).
+- "Mi cuenta" (`/account`): profile photo is re-encoded by the API
+  (`process_avatar_image`: Pillow decode, EXIF orientation, square 256 px
+  JPEG, no metadata) and stored in `users.avatar`; `profile_image_url` is set
+  only by that endpoint. No photo shows the grey silhouette. Changing the
+  password bumps `session_epoch`, which also revokes JWTs (`sep` claim).
+- Admins manage users at `/users`: temporary passwords are generated by the
+  API and shown once; accounts are deactivated (`is_active`), never deleted;
+  an admin cannot act on their own account.
+- Module health: the subscriber forwards MQTT status (LWT) and heartbeat
+  (uptime, `rssi_dbm`) to `POST /api/modulos/<M>/salud` with the ingest key.
+- `/report` prints to PDF from the browser; its min/avg/max and time per
+  threshold level come from `GET /api/report/summary`, computed in SQL over
+  every reading (the history endpoint is down-sampled and only feeds charts).
+- The dashboard session has an absolute lifetime (no refresh on use); the
+  page warns 5 min before it ends.

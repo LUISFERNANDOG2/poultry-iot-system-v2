@@ -1,0 +1,404 @@
+{% extends 'base.html' %}
+{% block title %}Usuarios{% endblock %}
+{% block content %}
+
+<div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
+  <div>
+    <h3 class="mb-1"><i class="bi bi-people me-2"></i><span data-i18n="users.title">Usuarios</span></h3>
+    <p class="text-muted mb-0" data-i18n="users.subtitle">Quién puede entrar al sistema y qué puede hacer.</p>
+  </div>
+  <div class="page-actions">
+    <button class="btn btn-primary btn-sm" onclick="openCreateUser()">
+      <i class="bi bi-person-plus me-1"></i><span data-i18n="users.new">Nuevo usuario</span>
+    </button>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body users-toolbar">
+    <div class="users-search">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <input type="search" class="form-control form-control-sm" id="userSearch"
+             data-i18n-ph="users.search" placeholder="Buscar por nombre, usuario o correo">
+    </div>
+    <select class="form-select form-select-sm" id="roleFilter" data-i18n-aria-label="users.col_role" aria-label="Rol">
+      <option value="all" data-i18n="users.all_roles">Todos los roles</option>
+      <option value="admin" data-i18n="roles.admin">Administrador</option>
+      <option value="operador" data-i18n="roles.operador">Operador</option>
+      <option value="visor" data-i18n="roles.visor">Visor</option>
+    </select>
+    <select class="form-select form-select-sm" id="statusFilter" data-i18n-aria-label="users.col_status" aria-label="Estado">
+      <option value="active" data-i18n="users.only_active">Activos</option>
+      <option value="inactive" data-i18n="users.only_inactive">Desactivados</option>
+      <option value="all" data-i18n="users.all_status">Todos</option>
+    </select>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table users-table mb-0">
+      <thead>
+        <tr>
+          <th data-i18n="users.col_user">Usuario</th>
+          <th data-i18n="users.col_role">Rol</th>
+          <th data-i18n="users.col_mfa">Verificación</th>
+          <th data-i18n="users.col_last_login">Último acceso</th>
+          <th data-i18n="users.col_status">Estado</th>
+          <th class="text-end"><span class="visually-hidden" data-i18n="users.col_actions">Acciones</span></th>
+        </tr>
+      </thead>
+      <tbody id="usersBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Alta -->
+<div class="modal fade" id="createUserModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" id="createUserForm" novalidate>
+      <div class="modal-header">
+        <h5 class="modal-title" data-i18n="users.new">Nuevo usuario</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="account.close" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="newUsername" data-i18n="account.username">Usuario</label>
+          <input type="text" class="form-control" id="newUsername" maxlength="80" autocomplete="off" required>
+          <div class="form-text" data-i18n="users.username_hint">De 3 a 80 caracteres: letras, números, punto, guion o guion bajo.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="newFullName" data-i18n="account.full_name">Nombre completo</label>
+          <input type="text" class="form-control" id="newFullName" maxlength="120" autocomplete="off">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="newEmail"><span data-i18n="account.email">Correo electrónico</span> <span class="text-muted" data-i18n="users.optional">(opcional)</span></label>
+          <input type="email" class="form-control" id="newEmail" maxlength="254" autocomplete="off">
+        </div>
+        <fieldset>
+          <legend class="form-label" data-i18n="users.col_role">Rol</legend>
+          <div class="role-options" id="newRoleOptions"></div>
+        </fieldset>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="account.cancel">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="createUserSubmit" data-i18n="users.create">Crear usuario</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Cambio de rol -->
+<div class="modal fade" id="roleModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" data-i18n="users.change_role">Cambiar rol</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="account.close" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" id="roleModalWho"></p>
+        <div class="role-options" id="roleOptions"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="account.cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="roleSave" data-i18n="account.save">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Confirmación genérica -->
+<div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered" style="max-width:440px;">
+    <div class="modal-content">
+      <div class="modal-body confirm-body">
+        <div class="confirm-icon" id="confirmIcon" aria-hidden="true"></div>
+        <h5 id="confirmTitle"></h5>
+        <p class="text-muted mb-0" id="confirmText"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="account.cancel">Cancelar</button>
+        <button type="button" class="btn" id="confirmOk"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Contraseña temporal (se muestra una vez) -->
+<div class="modal fade" id="secretModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog modal-dialog-centered" style="max-width:460px;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="secretTitle"></h5>
+      </div>
+      <div class="modal-body">
+        <p id="secretIntro" class="mb-3"></p>
+        <div class="secret-box">
+          <code id="secretValue"></code>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="secretCopy">
+            <i class="bi bi-clipboard me-1"></i><span data-i18n="users.copy">Copiar</span>
+          </button>
+        </div>
+        <p class="secret-warning"><i class="bi bi-exclamation-triangle me-1"></i><span data-i18n="users.secret_once">Se muestra una sola vez. Compártela por un medio seguro y pide que la cambie en "Mi cuenta".</span></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal" data-i18n="users.secret_done">Listo, ya la guardé</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const me = window.dashboardUser;
+  let users = [];
+  const ROLES = ['admin', 'operador', 'visor'];
+  const modal = id => bootstrap.Modal.getOrCreateInstance(document.getElementById(id));
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new Error(await dashboardApiError(res, t('users.error')));
+    return res.json();
+  }
+
+  async function load() {
+    try {
+      users = await api('GET', '/api/users');
+      render();
+    } catch (err) {
+      document.getElementById('usersBody').innerHTML =
+        `<tr><td colspan="6">${emptyStateHtml('bi-exclamation-circle', t('users.error'), err.message)}</td></tr>`;
+    }
+  }
+
+  function roleOptionsHtml(name, selected) {
+    return ROLES.map(r => `
+      <label class="role-option">
+        <input type="radio" name="${name}" value="${r}" ${r === selected ? 'checked' : ''}>
+        <span class="role-option-body">
+          <span class="role-option-title">${esc(t('roles.' + r))}</span>
+          <span class="role-option-desc">${esc(t('users.role_desc_' + r))}</span>
+        </span>
+      </label>`).join('');
+  }
+
+  function mfaCell(u) {
+    if (!u.mfa_required) return `<span class="text-muted">—</span>`;
+    return u.mfa_enrolled
+      ? `<span class="status-pill is-online"><span class="status-pill-dot"></span>${esc(t('profile.mfa_active'))}</span>`
+      : `<span class="status-pill is-late"><span class="status-pill-dot"></span>${esc(t('profile.mfa_pending'))}</span>`;
+  }
+
+  function render() {
+    const q = document.getElementById('userSearch').value.trim().toLowerCase();
+    const role = document.getElementById('roleFilter').value;
+    const status = document.getElementById('statusFilter').value;
+    const rows = users.filter(u =>
+      (role === 'all' || u.role === role) &&
+      (status === 'all' || (status === 'active') === u.is_active) &&
+      (!q || [u.full_name, u.username, u.email].some(v => (v || '').toLowerCase().includes(q))));
+    const body = document.getElementById('usersBody');
+    if (!rows.length) {
+      const filtered = q || role !== 'all' || status !== 'active';
+      body.innerHTML = `<tr><td colspan="6">${filtered
+        ? emptyStateHtml('bi-funnel', t('users.empty_filtered_title'), t('users.empty_filtered_detail'))
+        : emptyStateHtml('bi-people', t('users.empty_title'), t('users.empty_detail'))}</td></tr>`;
+      return;
+    }
+    body.innerHTML = rows.map(u => {
+      const self = u.id === me.id;
+      const last = u.last_login_at
+        ? `<span title="${esc(formatDateTime(u.last_login_at))}">${esc(formatRelative(u.last_login_at))}</span>`
+        : `<span class="text-muted">${esc(t('users.never'))}</span>`;
+      const state = u.is_active
+        ? `<span class="status-pill is-online"><span class="status-pill-dot"></span>${esc(t('users.active'))}</span>`
+        : `<span class="status-pill"><span class="status-pill-dot"></span>${esc(t('users.inactive'))}</span>`;
+      const actions = self ? `<span class="users-self">${esc(t('users.you'))}</span>` : `
+        <div class="dropdown">
+          <button class="btn btn-sm btn-icon" data-bs-toggle="dropdown" aria-expanded="false"
+                  aria-label="${esc(t('users.col_actions'))}: ${esc(u.username)}"><i class="bi bi-three-dots"></i></button>
+          <ul class="dropdown-menu dropdown-menu-end users-menu">
+            <li><button class="dropdown-item" data-act="role" data-id="${u.id}"><i class="bi bi-person-badge"></i>${esc(t('users.change_role'))}</button></li>
+            <li><button class="dropdown-item" data-act="password" data-id="${u.id}"><i class="bi bi-key"></i>${esc(t('users.reset_password'))}</button></li>
+            ${u.mfa_required && u.mfa_enrolled ? `<li><button class="dropdown-item" data-act="mfa" data-id="${u.id}"><i class="bi bi-shield-x"></i>${esc(t('users.reset_mfa'))}</button></li>` : ''}
+            <li><hr class="dropdown-divider"></li>
+            ${u.is_active
+              ? `<li><button class="dropdown-item text-danger" data-act="deactivate" data-id="${u.id}"><i class="bi bi-person-slash"></i>${esc(t('users.deactivate'))}</button></li>`
+              : `<li><button class="dropdown-item" data-act="activate" data-id="${u.id}"><i class="bi bi-person-check"></i>${esc(t('users.activate'))}</button></li>`}
+          </ul>
+        </div>`;
+      return `<tr class="${u.is_active ? '' : 'is-inactive'}">
+        <td>
+          <div class="user-cell">
+            <span class="avatar" data-avatar-url="${esc(u.profile_image_url || '')}" style="--avatar-size:36px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+            <div class="min-w-0">
+              <div class="user-cell-name">${esc(u.full_name || u.username)}</div>
+              <div class="user-cell-sub">@${esc(u.username)}${u.email ? ` · ${esc(u.email)}` : ''}</div>
+            </div>
+          </div>
+        </td>
+        <td><span class="role-chip role-${esc(u.role)}">${esc(t('roles.' + u.role))}</span></td>
+        <td>${mfaCell(u)}</td>
+        <td class="text-nowrap">${last}</td>
+        <td>${state}</td>
+        <td class="text-end">${actions}</td>
+      </tr>`;
+    }).join('');
+    body.querySelectorAll('[data-avatar-url]').forEach(el => renderAvatar(el, el.dataset.avatarUrl || null));
+  }
+
+  ['userSearch', 'roleFilter', 'statusFilter'].forEach(id =>
+    document.getElementById(id).addEventListener('input', render));
+
+  // ---------- alta ----------
+  window.openCreateUser = () => {
+    document.getElementById('createUserForm').reset();
+    document.getElementById('newRoleOptions').innerHTML = roleOptionsHtml('newRole', 'visor');
+    modal('createUserModal').show();
+    setTimeout(() => document.getElementById('newUsername').focus(), 300);
+  };
+  document.getElementById('createUserForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('createUserSubmit');
+    const username = document.getElementById('newUsername');
+    if (!/^[A-Za-z0-9._-]{3,80}$/.test(username.value.trim())) {
+      username.classList.add('is-invalid');
+      username.focus();
+      return;
+    }
+    username.classList.remove('is-invalid');
+    btn.disabled = true;
+    try {
+      const data = await api('POST', '/api/users', {
+        username: username.value.trim(),
+        full_name: document.getElementById('newFullName').value.trim(),
+        email: document.getElementById('newEmail').value.trim(),
+        role: document.querySelector('input[name=newRole]:checked').value,
+      });
+      modal('createUserModal').hide();
+      showSecret(t('users.created_title'), t('users.created_intro').replace('{user}', data.user.username), data.temporary_password);
+      load();
+    } catch (err) {
+      showDashboardAlert(err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ---------- contraseña temporal ----------
+  function showSecret(title, intro, secret) {
+    document.getElementById('secretTitle').textContent = title;
+    document.getElementById('secretIntro').textContent = intro;
+    document.getElementById('secretValue').textContent = secret;
+    modal('secretModal').show();
+  }
+  document.getElementById('secretCopy').addEventListener('click', async () => {
+    const btn = document.getElementById('secretCopy');
+    try {
+      await navigator.clipboard.writeText(document.getElementById('secretValue').textContent);
+      btn.querySelector('span').textContent = t('users.copied');
+      setTimeout(() => { btn.querySelector('span').textContent = t('users.copy'); }, 2000);
+    } catch (e) {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('secretValue'));
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+  });
+  // No dejar la contraseña en el DOM al cerrar.
+  document.getElementById('secretModal').addEventListener('hidden.bs.modal', () => {
+    document.getElementById('secretValue').textContent = '';
+  });
+
+  // ---------- confirmación ----------
+  let pending = null;
+  function confirmAction({ icon, tone, title, text, ok, run }) {
+    document.getElementById('confirmIcon').className = `confirm-icon is-${tone}`;
+    document.getElementById('confirmIcon').innerHTML = `<i class="bi ${icon}"></i>`;
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmText').textContent = text;
+    const btn = document.getElementById('confirmOk');
+    btn.className = `btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`;
+    btn.textContent = ok;
+    pending = run;
+    modal('confirmModal').show();
+  }
+  document.getElementById('confirmOk').addEventListener('click', async () => {
+    const run = pending;
+    pending = null;
+    modal('confirmModal').hide();
+    if (run) {
+      try { await run(); } catch (err) { showDashboardAlert(err.message, 'danger'); }
+    }
+  });
+
+  // ---------- acciones por fila ----------
+  let roleTarget = null;
+  document.getElementById('usersBody').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const u = users.find(x => x.id === Number(btn.dataset.id));
+    if (!u) return;
+    const who = u.full_name || u.username;
+    const fill = s => s.replace('{user}', who);
+    switch (btn.dataset.act) {
+      case 'role':
+        roleTarget = u;
+        document.getElementById('roleModalWho').textContent = fill(t('users.change_role_for'));
+        document.getElementById('roleOptions').innerHTML = roleOptionsHtml('editRole', u.role);
+        modal('roleModal').show();
+        break;
+      case 'password':
+        confirmAction({
+          icon: 'bi-key', tone: 'primary', title: t('users.reset_password'),
+          text: fill(t('users.reset_password_text')), ok: t('users.reset_password'),
+          run: async () => {
+            const data = await api('POST', `/api/user/${u.id}/reset-password`);
+            showSecret(t('users.reset_password'), fill(t('users.reset_password_intro')), data.temporary_password);
+            load();
+          },
+        });
+        break;
+      case 'mfa':
+        confirmAction({
+          icon: 'bi-shield-x', tone: 'primary', title: t('users.reset_mfa'),
+          text: fill(t('users.reset_mfa_text')), ok: t('users.reset_mfa'),
+          run: async () => { await api('POST', `/api/user/${u.id}/reset-mfa`); load(); },
+        });
+        break;
+      case 'deactivate':
+        confirmAction({
+          icon: 'bi-person-slash', tone: 'danger', title: t('users.deactivate'),
+          text: fill(t('users.deactivate_text')), ok: t('users.deactivate'),
+          run: async () => { await api('PUT', `/api/user/${u.id}/status`, { active: false }); load(); },
+        });
+        break;
+      case 'activate':
+        api('PUT', `/api/user/${u.id}/status`, { active: true }).then(load)
+          .catch(err => showDashboardAlert(err.message, 'danger'));
+        break;
+    }
+  });
+  document.getElementById('roleSave').addEventListener('click', async () => {
+    const role = document.querySelector('input[name=editRole]:checked').value;
+    if (!roleTarget || role === roleTarget.role) { modal('roleModal').hide(); return; }
+    try {
+      await api('PUT', `/dashboard-api/user/${roleTarget.id}`, { role });
+      modal('roleModal').hide();
+      load();
+    } catch (err) {
+      showDashboardAlert(err.message, 'danger');
+    }
+  });
+
+  document.addEventListener('langchange', render);
+  load();
+});
+</script>
+{% endblock %}

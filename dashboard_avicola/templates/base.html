@@ -4,31 +4,39 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Dashboard{% endblock %}</title>
+  <title>{% block title %}Dashboard{% endblock %} · AviSmartFarm</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <script>
+    // Tema antes de pintar, para no parpadear: auto (sistema) | light | dark.
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('theme_pref') || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme-pref', pref);
+    })();
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.css') }}">
   <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/inter.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <script src="{{ url_for('static', filename='vendor/luxon.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/chartjs-adapter-luxon.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
-    body {
-      background-color: #f3f5f3;
-      font-family: 'Inter', "Segoe UI", Arial, sans-serif;
-      overflow-x: hidden;
-    }
+    body { overflow-x: hidden; }
 
+    /* Barra superior: clara y silenciosa; la marca vive en la barra lateral */
     .topbar {
-      background-color: #1b4d1a;
-      color: white;
+      background-color: var(--c-topbar);
+      color: var(--c-topbar-ink);
+      border-bottom: 1px solid var(--c-line);
       padding: 10px 20px;
       display: flex;
       justify-content: space-between;
@@ -39,54 +47,66 @@
       right: 0;
       z-index: 1001;
       height: 60px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
     }
     .topbar h5 {
-      font-size: 0.95rem;
+      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+      font-size: 1.15rem;
       font-weight: 600;
-      letter-spacing: 0.01em;
       margin: 0;
+      color: var(--c-topbar-ink);
     }
+    .topbar-brand {
+      display: inline-flex;
+      align-items: center;
+      color: var(--c-ink);
+      text-decoration: none;
+      padding: 4px 2px;
+      border-radius: 6px;
+    }
+    .topbar-brand:focus-visible { outline: 2px solid var(--c-accent, #1F6F78); outline-offset: 2px; }
+    .topbar-brand .brand-logo--word { height: 24px; }
+    .topbar-brand .brand-logo--mark { height: 28px; }
+    .topbar-divider { width: 1px; height: 22px; background: var(--c-line); margin: 0 4px; }
+    .topbar h5.topbar-subtitle {
+      font-family: 'Inter', sans-serif;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--c-ink-2);
+    }
+    .topbar-meta { font-size: 0.8rem; color: var(--c-ink-2); }
+    .topbar-meta strong { color: var(--c-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
     .topbar-action-btn {
       width: 36px;
       height: 36px;
       border-radius: 50%;
-      border: none;
+      border: 1px solid var(--c-line);
+      background: transparent;
+      color: var(--c-topbar-ink);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.1rem;
+      font-size: 1rem;
       cursor: pointer;
-      transition: background 0.2s;
       text-decoration: none;
     }
-    .topbar-action-btn.alerts {
-      background: #e6b800;
-      color: #1b4d1a;
-    }
-    .topbar-action-btn.alerts:hover { background: #ffd600; }
-    .topbar-action-btn.settings {
-      background: rgba(255,255,255,0.18);
-      color: white;
-    }
-    .topbar-action-btn.settings:hover { background: rgba(255,255,255,0.3); }
+    .topbar-action-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
 
     .sidebar-toggle {
       display: none;
       background: none;
       border: none;
-      color: white;
+      color: var(--c-topbar-ink);
       font-size: 1.5rem;
       cursor: pointer;
       padding: 5px 10px;
-      margin-right: 10px;
+      margin-right: 4px;
     }
 
     .sidebar {
-      background: linear-gradient(180deg, #1e5620 0%, #2e7d32 100%);
-      color: white;
+      background: var(--c-sidebar);
+      color: var(--c-sidebar-ink);
       height: calc(100vh - 60px);
-      padding-top: 20px;
+      padding-top: 12px;
       position: fixed;
       width: 250px;
       top: 60px;
@@ -95,65 +115,53 @@
       z-index: 1000;
       overflow-y: auto;
       transform: translateX(0);
-      border-right: 1px solid rgba(0,0,0,0.1);
       display: flex;
       flex-direction: column;
     }
-
-    .sidebar.collapsed {
-      transform: translateX(-100%);
-    }
-
-    .sidebar-nav {
-      flex: 1;
-    }
+    .sidebar.collapsed { transform: translateX(-100%); }
+    .sidebar-nav { flex: 1; padding-top: 14px; }
 
     .sidebar .sidebar-link {
-      color: rgba(255,255,255,0.88);
+      color: var(--c-sidebar-mute);
       text-decoration: none;
       display: block;
-      padding: 11px 18px;
-      margin: 3px 10px;
+      padding: 10px 16px;
+      margin: 2px 10px;
       border-radius: 8px;
-      transition: background-color 0.2s, color 0.2s;
-      font-size: 0.92rem;
+      font-size: 0.93rem;
       font-weight: 500;
       border: 0;
-      border-left: 3px solid transparent;
       background: transparent;
       width: calc(100% - 20px);
       text-align: left;
     }
-
     .sidebar .sidebar-link:hover {
-      background-color: rgba(255,255,255,0.12);
-      color: #fff;
+      background-color: var(--c-sidebar-hover);
+      color: var(--c-sidebar-ink);
     }
-
     .sidebar .sidebar-link.active {
-      background-color: rgba(255,255,255,0.18);
-      color: #fff;
-      border-left: 3px solid #a5d6a7;
+      background-color: var(--c-sidebar-active);
+      color: var(--c-sidebar-ink);
+      box-shadow: inset 3px 0 0 #fff;
       font-weight: 600;
     }
+    .sidebar .sidebar-link:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 
     .sidebar-footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
       padding: 8px 0 12px;
       margin-top: 12px;
     }
 
     .mfa-status-row {
-      border-top: 1px solid #dee2e6;
+      border-top: 1px solid var(--c-line);
       padding-top: 1rem;
     }
 
-    /* Avatar: styles in dashboard.css (.sidebar-user) */
-
     .content {
       margin-left: 250px;
-      padding: 20px;
-      padding-top: 10px;
+      padding: 20px 24px;
+      padding-top: 14px;
       margin-top: 60px;
       transition: margin-left 0.3s ease;
       min-height: calc(100vh - 60px);
@@ -161,47 +169,31 @@
       max-width: 1600px;
       margin-right: auto;
     }
-
-    .content.expanded {
-      margin-left: 0;
-      width: 100%;
-      max-width: 100%;
-    }
+    .content.expanded { margin-left: 0; width: 100%; max-width: 100%; }
 
     @media (min-width: 1800px) {
-      .content {
-        margin-left: 250px !important;
-        max-width: 1800px;
-      }
+      .content { margin-left: 250px !important; max-width: 1800px; }
     }
 
     @media (max-width: 992px) {
-      .sidebar-toggle {
-        display: block;
-      }
-
-      .sidebar {
-        transform: translateX(-100%);
-        box-shadow: none;
-      }
-
+      .sidebar-toggle { display: block; }
+      .sidebar { transform: translateX(-100%); }
       .sidebar.mobile-show {
         transform: translateX(0) !important;
-        box-shadow: 4px 0 10px rgba(0, 0, 0, 0.2);
+        box-shadow: var(--shadow-pop);
       }
-
       .content {
         margin-left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
+        padding: 16px;
       }
-
-      .content.expanded {
-        margin-left: 0;
-      }
+      .content.expanded { margin-left: 0; }
+      .topbar { padding: 10px 12px; }
     }
-
-    /* User Profile Text Limits — moved to dashboard.css */
+    @media (max-width: 576px) {
+      .topbar h5 { font-size: 1.05rem; }
+    }
   </style>
 </head>
 
@@ -212,20 +204,64 @@
       <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle sidebar">
         <i class="bi bi-list"></i>
       </button>
-      <h5 data-i18n="app.title">Sistema de Monitoreo de Granjas Avícolas</h5>
+      <a href="/dashboard" class="topbar-brand" aria-label="AviSmartFarm">
+        <span class="brand-logo brand-logo--word d-none d-sm-inline-block" aria-hidden="true"></span>
+        <span class="brand-logo brand-logo--mark d-sm-none" aria-hidden="true"></span>
+      </a>
+      <span class="topbar-divider d-none d-lg-block" aria-hidden="true"></span>
+      <h5 class="topbar-subtitle d-none d-lg-block" data-i18n="app.title_short">Monitoreo avícola</h5>
     </div>
     <div class="d-flex align-items-center gap-2">
-      <span class="d-none d-lg-inline text-white-50" style="font-size:0.8rem;">
+      {% if active == 'dashboard' %}
+      {# Solo el tablero tiene datos en vivo; en otras páginas sería la hora de carga. #}
+      <span class="d-none d-lg-inline topbar-meta">
         <span data-i18n="app.last_update">Última actualización:</span>
-        <strong id="lastUpdate" class="text-white ms-1">--</strong>
+        <strong id="lastUpdate" class="ms-1">--</strong>
       </span>
+      {% endif %}
       <button class="lang-pill" onclick="toggleLanguage()" id="langToggleBtn" title="Cambiar idioma">ES&nbsp;<span style="opacity:.4;">|</span>&nbsp;EN</button>
-      <a href="/alerts" class="topbar-action-btn alerts" title="Alertas">
-        <i class="bi bi-bell-fill"></i>
-      </a>
-      <button class="topbar-action-btn settings" onclick="openProfileSettings()" title="Perfil">
-        <i class="bi bi-gear-fill"></i>
+      <button class="theme-toggle" id="themeToggleBtn" type="button" onclick="cycleThemePref()"
+              data-i18n-title="theme.toggle" title="Tema" aria-label="Tema">
+        <i class="bi bi-circle-half" id="themeToggleIcon"></i>
       </button>
+      <div class="dropdown" id="bellDropdown">
+        <button class="topbar-action-btn alerts" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                data-i18n-aria-label="bell.label" aria-label="Alertas activas">
+          <i class="bi bi-bell"></i>
+          <span class="bell-badge" id="bellBadge" hidden></span>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end bell-menu">
+          <div class="bell-menu-header">
+            <span data-i18n="bell.title">Alertas activas</span>
+            <a href="/alerts" data-i18n="bell.see_all">Ver todas</a>
+          </div>
+          <div id="bellList" class="bell-list"></div>
+        </div>
+      </div>
+      <div class="dropdown">
+        <button class="account-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                data-i18n-aria-label="account.menu" aria-label="Cuenta">
+          <span class="avatar" data-user-avatar style="--avatar-size:32px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+          <span class="account-trigger-name d-none d-xl-inline" data-user-name></span>
+          <i class="bi bi-chevron-down account-trigger-caret d-none d-xl-inline" aria-hidden="true"></i>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end account-menu">
+          <div class="account-menu-header">
+            <span class="avatar" data-user-avatar style="--avatar-size:40px;"><span class="avatar-silhouette"></span><img alt="" hidden></span>
+            <div class="min-w-0">
+              <div class="account-menu-name" data-user-name></div>
+              <div class="account-menu-role" data-user-role></div>
+            </div>
+          </div>
+          <a class="dropdown-item" href="/account"><i class="bi bi-person"></i><span data-i18n="account.menu_profile">Mi cuenta</span></a>
+          <a class="dropdown-item" href="/account#security"><i class="bi bi-shield-lock"></i><span data-i18n="account.tab_security">Seguridad</span></a>
+          <a class="dropdown-item" href="/account#preferences"><i class="bi bi-sliders"></i><span data-i18n="account.tab_preferences">Preferencias</span></a>
+          <div class="dropdown-divider"></div>
+          <form action="/logout" method="POST" onsubmit="clearDashboardIdentity()">
+            <button type="submit" class="dropdown-item"><i class="bi bi-box-arrow-right"></i><span data-i18n="nav.logout">Cerrar sesión</span></button>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -234,23 +270,15 @@
     id="overlay"></div>
 
   <div class="sidebar" id="sidebar">
-    <div class="sidebar-user">
-      <div class="sidebar-avatar" id="userAvatar" onclick="openProfileSettings()" title="Editar perfil">
-        <strong id="userInitials" style="font-size:1.3rem; color:#fff;">DG</strong>
-        <img id="userImage" src="" alt="Profile" style="width:100%; height:100%; object-fit:cover; display:none;">
-      </div>
-      <div class="sidebar-username" id="userName" title="">...</div>
-      <small class="sidebar-userrole" id="userRole" title="">...</small>
-      <button class="sidebar-edit-btn" onclick="openProfileSettings()">
-        <i class="bi bi-pencil me-1"></i><span data-i18n="profile.edit_title">Editar perfil</span>
-      </button>
-    </div>
-
     <nav class="sidebar-nav" aria-label="Navegación principal">
       <a href="/dashboard" class="sidebar-link {% if active=='dashboard' %}active{% endif %}"><i class="bi bi-speedometer2 me-2"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
       <a href="/historical" class="sidebar-link {% if active=='historical' %}active{% endif %}"><i class="bi bi-clock-history me-2"></i><span data-i18n="nav.historical">Datos Históricos</span></a>
+      <a href="/report" class="sidebar-link {% if active=='report' %}active{% endif %}"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-i18n="nav.report">Reportes</span></a>
       <a href="/alerts" class="sidebar-link {% if active=='alerts' %}active{% endif %}"><i class="bi bi-exclamation-triangle me-2"></i><span data-i18n="nav.alerts">Alertas</span></a>
       <a href="/devices" class="sidebar-link {% if active=='devices' %}active{% endif %}"><i class="bi bi-house-door me-2"></i><span data-i18n="nav.devices">Naves y Módulos</span></a>
+      {% if user_data and user_data.permissions.manage_users %}
+      <a href="/users" class="sidebar-link {% if active=='users' %}active{% endif %}"><i class="bi bi-people me-2"></i><span data-i18n="nav.users">Usuarios</span></a>
+      {% endif %}
       {% if user_data and user_data.permissions.view_security_events %}
       <a href="/security-events" class="sidebar-link {% if active=='security_events' %}active{% endif %}"><i class="bi bi-shield-exclamation me-2"></i><span data-i18n="nav.security_events">Eventos de seguridad</span></a>
       {% endif %}
@@ -277,48 +305,6 @@
   </div>
 
   <!-- Profile Settings Modal -->
-  <div class="modal fade" id="profileModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content text-dark">
-        <div class="modal-header">
-          <h5 class="modal-title" data-i18n="profile.edit_title">Editar Perfil</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.name">Nombre</label>
-            <input type="text" class="form-control" id="editName" value="Dr. Gustavo" maxlength="50">
-          </div>
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.role">Rol</label>
-            <select class="form-select" id="editRole" disabled>
-              <option value="admin">Administrador</option>
-              <option value="operador">Operador</option>
-              <option value="visor">Visor</option>
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" data-i18n="profile.initials">Iniciales</label>
-            <input type="text" class="form-control" id="editInitials" value="DG" maxlength="3">
-          </div>
-          <div class="mfa-status-row">
-            <div class="d-flex justify-content-between align-items-center gap-3">
-              <div>
-                <div class="form-label mb-1" data-i18n="profile.mfa_status">Estado MFA</div>
-                <small class="text-muted" id="mfaStatusDetail"></small>
-              </div>
-              <span class="badge" id="mfaStatusBadge"></span>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-i18n="profile.close">Cerrar</button>
-          <button type="button" class="btn btn-primary" onclick="saveProfile()" data-i18n="profile.save">Guardar cambios</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.js') }}"></script>
 
@@ -337,7 +323,6 @@
       return window.dashboardPermissions[permission] === true;
     };
 
-    document.getElementById("lastUpdate").innerText = new Date().toLocaleString();
     const overlay = document.getElementById('overlay');
 
     function isMobile() {
@@ -457,7 +442,7 @@
 
     function loadUserProfile() {
       if (currentUser) {
-        updateProfileUI(currentUser);
+        renderProfileUI(currentUser);
       }
     }
 
@@ -465,134 +450,163 @@
       return t(`roles.${role}`);
     }
 
-    function updateMfaStatus(user) {
-      const badge = document.getElementById('mfaStatusBadge');
-      const detail = document.getElementById('mfaStatusDetail');
-      if (!badge || !detail) return;
-
-      if (!user.mfa_required) {
-        badge.className = 'badge bg-secondary';
-        badge.textContent = t('profile.mfa_not_required');
-        detail.textContent = t('profile.mfa_role_not_required');
+    // Avatar: foto si existe; si no hay o no carga, queda la silueta gris
+    // (.avatar-silhouette, siempre presente debajo de la imagen).
+    function renderAvatar(el, url) {
+      const img = el.querySelector('img');
+      if (!img) return;
+      if (!url) {
+        img.hidden = true;
+        img.removeAttribute('src');
         return;
       }
-
-      if (!user.mfa_enabled || !user.mfa_enrolled) {
-        badge.className = 'badge bg-warning text-dark';
-        badge.textContent = t('profile.mfa_pending');
-        detail.textContent = t('profile.mfa_pending_detail');
-        return;
-      }
-
-      badge.className = 'badge bg-success';
-      badge.textContent = t('profile.mfa_active');
-      detail.textContent = t('profile.mfa_admin_protected');
-
-      if (user.mfa_last_verified_at) {
-        const verifiedAt = new Date(user.mfa_last_verified_at);
-        if (!Number.isNaN(verifiedAt.getTime())) {
-          detail.textContent += ` ${t('profile.mfa_last_verified')} ${verifiedAt.toLocaleString()}`;
-        }
-      }
+      img.onload = () => { img.hidden = false; };
+      img.onerror = () => { img.hidden = true; };
+      if (img.getAttribute('src') !== url) img.src = url;
     }
+    window.renderAvatar = renderAvatar;
 
-    function updateProfileUI(user) {
+    function renderProfileUI(user) {
       const fullName = user.full_name || user.username;
-      const role = user.role || 'visor';
-
-      document.getElementById('userName').innerText = fullName;
-      document.getElementById('userName').title = fullName;
-      document.getElementById('userRole').innerText = roleLabel(role);
-      document.getElementById('userRole').title = roleLabel(role);
-
-      const initialsEl = document.getElementById('userInitials');
-      const imageEl = document.getElementById('userImage');
-
-      if (user.profile_image_url) {
-        imageEl.src = user.profile_image_url;
-        imageEl.style.display = 'block';
-        initialsEl.style.display = 'none';
-      } else {
-        initialsEl.innerText = user.initials || user.username.substring(0, 2).toUpperCase();
-        initialsEl.style.display = 'block';
-        imageEl.style.display = 'none';
-      }
-
-      updateMfaStatus(user);
+      const role = roleLabel(user.role || 'visor');
+      document.querySelectorAll('[data-user-name]').forEach(el => {
+        el.textContent = fullName;
+        el.title = fullName;
+      });
+      document.querySelectorAll('[data-user-role]').forEach(el => { el.textContent = role; });
+      document.querySelectorAll('[data-user-avatar]').forEach(el => renderAvatar(el, user.profile_image_url));
     }
+    // Actualiza el usuario en memoria y vuelve a pintar nombre, rol y avatar.
+    // (No se llama igual que renderProfileUI: una función global con el
+    // mismo nombre que window.updateProfileUI se sobrescribiría a sí misma.)
+    window.updateProfileUI = (user) => {
+      currentUser = { ...currentUser, ...user };
+      localStorage.setItem('currentUser', JSON.stringify(currentUser));
+      renderProfileUI(currentUser);
+    };
 
-    function openProfileSettings() {
-      if (!currentUser) return;
-
-      document.getElementById('editName').value = currentUser.full_name || '';
-
-      const roleSelect = document.getElementById('editRole');
-      const normalizedRole = String(currentUser.role || '').trim().toLowerCase();
-
-      roleSelect.value = ['admin', 'operador', 'visor'].includes(normalizedRole)
-        ? normalizedRole
-        : 'visor';
-
-      // El perfil propio no permite modificar permisos.
-      roleSelect.disabled = true;
-
-      document.getElementById('editInitials').value = currentUser.initials || '';
-
-      bootstrap.Modal.getOrCreateInstance(
-        document.getElementById('profileModal')
-      ).show();
-    }
-
-    async function saveProfile() {
-      if (!currentUser) return;
-
-      const fullName = document.getElementById('editName').value.trim();
-      const initials = document.getElementById('editInitials').value.trim();
-
-      const updates = {};
-
-      if (fullName !== (currentUser.full_name || '')) {
-        updates.full_name = fullName;
+    // ---------- Aviso de fin de sesión ----------
+    // La sesión dura un tiempo fijo desde el inicio (no se alarga con el
+    // uso). 5 min antes se avisa con cuenta regresiva; al vencer se va al
+    // login en lugar de fallar en la siguiente acción.
+    (function sessionExpiryWarning() {
+      const expiresAt = serverUser && serverUser.session_expires_at;
+      if (!expiresAt) return;
+      const WARN_MS = 5 * 60 * 1000;
+      let box = null, timer = null;
+      function expire() {
+        clearDashboardIdentity();
+        window.location.replace('/login?reason=session-expired');
       }
-
-      if (initials !== (currentUser.initials || '')) {
-        updates.initials = initials;
+      function tick() {
+        const left = expiresAt - Date.now();
+        if (left <= 0) { expire(); return; }
+        const m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
+        box.querySelector('[data-countdown]').textContent = `${m}:${String(s).padStart(2, '0')}`;
       }
-
-      if (Object.keys(updates).length === 0) {
-        bootstrap.Modal.getOrCreateInstance(
-          document.getElementById('profileModal')
-        ).hide();
-        return;
-      }
-
-      try {
-        const res = await fetch(`${getBaseUrl()}/dashboard-api/user/${currentUser.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updates)
+      function show() {
+        if (box) return;
+        box = document.createElement('div');
+        box.className = 'session-toast';
+        box.setAttribute('role', 'status');
+        box.innerHTML = `<i class="bi bi-clock-history" aria-hidden="true"></i>
+          <div class="session-toast-body">
+            <strong></strong>
+            <span class="session-toast-detail"></span>
+          </div>
+          <a class="btn btn-sm btn-primary" href="/login"></a>
+          <button type="button" class="btn-close" aria-label=""></button>`;
+        const render = () => {
+          box.querySelector('strong').innerHTML = `${t('session.ending')} <span data-countdown></span>`;
+          box.querySelector('.session-toast-detail').textContent = t('session.ending_detail');
+          box.querySelector('a').textContent = t('session.sign_in_again');
+          box.querySelector('.btn-close').setAttribute('aria-label', t('account.close'));
+          tick();
+        };
+        render();
+        document.addEventListener('langchange', render);
+        box.querySelector('.btn-close').addEventListener('click', () => { box.hidden = true; });
+        box.querySelector('a').addEventListener('click', e => {
+          e.preventDefault();
+          document.querySelector('form[action="/logout"]')?.submit();
         });
+        document.body.appendChild(box);
+        timer = setInterval(tick, 1000);
+      }
+      const untilWarn = expiresAt - WARN_MS - Date.now();
+      if (untilWarn <= 0) show(); else setTimeout(show, untilWarn);
+      setTimeout(expire, Math.max(0, expiresAt - Date.now()) + 1000);
+    })();
 
-        if (!res.ok) {
-          const message = await dashboardApiError(
-            res,
-            t('profile.error_update')
-          );
-          showDashboardAlert(message, 'danger');
+    // ---------- Campana: alertas activas ----------
+    // Contador en la barra (se refresca cada minuto) y, al abrir, las cinco
+    // más recientes. 'warning' en la API es el umbral alto = peligro.
+    const BELL_META = {
+      critical: { icon: 'bi-exclamation-octagon', cls: 'is-crit' },
+      warning:  { icon: 'bi-exclamation-triangle', cls: 'is-serious' },
+    };
+    async function refreshBell() {
+      const badge = document.getElementById('bellBadge');
+      if (!badge) return;
+      try {
+        const res = await fetch('/api/alerts/stats');
+        if (!res.ok) return;
+        const s = await res.json();
+        const total = (s.critical || 0) + (s.warning || 0);
+        badge.hidden = total === 0;
+        badge.textContent = total > 99 ? '99+' : String(total);
+        badge.classList.toggle('is-crit', (s.critical || 0) > 0);
+        const label = total ? `${t('bell.label')}: ${total}` : t('bell.label');
+        badge.parentElement.setAttribute('aria-label', label);
+      } catch (e) { /* sin red: se reintenta en el siguiente ciclo */ }
+    }
+    async function loadBellList() {
+      const list = document.getElementById('bellList');
+      if (!list) return;
+      try {
+        const res = await fetch('/api/alerts?status=active&limit=5');
+        if (!res.ok) throw new Error(res.status);
+        const alerts = await res.json();
+        if (!alerts.length) {
+          list.innerHTML = emptyStateHtml('bi-check2-circle', t('bell.empty_title'), t('bell.empty_detail'));
           return;
         }
-
-        currentUser = { ...currentUser, ...updates };
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        updateProfileUI(currentUser);
-
-        bootstrap.Modal.getOrCreateInstance(
-          document.getElementById('profileModal')
-        ).hide();
-      } catch (err) {
-        console.error(err);
-        showDashboardAlert(t('profile.error_connection'), 'danger');
+        list.replaceChildren(...alerts.map(a => {
+          const meta = BELL_META[a.prioridad] || BELL_META.warning;
+          const item = document.createElement('a');
+          item.href = '/alerts';
+          item.className = `bell-item ${meta.cls}`;
+          const icon = document.createElement('span');
+          icon.className = 'bell-item-icon';
+          icon.innerHTML = `<i class="bi ${meta.icon}" aria-hidden="true"></i>`;
+          const body = document.createElement('span');
+          body.className = 'bell-item-body';
+          const msg = document.createElement('span');
+          msg.className = 'bell-item-msg';
+          msg.textContent = a.mensaje;
+          const when = document.createElement('span');
+          when.className = 'bell-item-meta';
+          when.textContent = `${a.modulo || ''} · ${formatRelative(a.timestamp)}`;
+          body.append(msg, when);
+          item.append(icon, body);
+          return item;
+        }));
+      } catch (e) {
+        list.innerHTML = emptyStateHtml('bi-exclamation-circle', t('bell.error_title'), t('bell.error_detail'));
       }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      const dd = document.getElementById('bellDropdown');
+      if (!dd) return;
+      dd.addEventListener('show.bs.dropdown', loadBellList);
+      refreshBell();
+      setInterval(refreshBell, 60000);
+    });
+    window.refreshBell = refreshBell;
+
+    // Compatibilidad: el perfil ya no es un modal, es la página "Mi cuenta".
+    function openProfileSettings() {
+      window.location.href = '/account';
     }
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -609,7 +623,7 @@
     });
 
     document.addEventListener('langchange', function () {
-      if (currentUser) updateProfileUI(currentUser);
+      if (currentUser) renderProfileUI(currentUser);
     });
 
     window.addEventListener('resize', function () {
@@ -625,6 +639,53 @@
     });
   </script>
 
+  <script>
+    // Tema: automático (sigue al sistema) → claro → oscuro. Se guarda por navegador.
+    const THEME_ICONS = { auto: 'bi-circle-half', light: 'bi-sun', dark: 'bi-moon-stars' };
+
+    function currentThemePref() {
+      return document.documentElement.getAttribute('data-theme-pref') || 'auto';
+    }
+
+    function applyThemePref(pref) {
+      const dark = pref === 'dark' ||
+        (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      const root = document.documentElement;
+      const before = root.getAttribute('data-bs-theme');
+      root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      root.setAttribute('data-theme-pref', pref);
+      const icon = document.getElementById('themeToggleIcon');
+      if (icon) icon.className = 'bi ' + THEME_ICONS[pref];
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn && typeof t === 'function') {
+        const label = `${t('theme.label')}: ${t('theme.' + pref)}`;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+      }
+      if (before !== root.getAttribute('data-bs-theme')) {
+        document.dispatchEvent(new CustomEvent('themechange', { detail: { dark } }));
+      }
+    }
+
+    window.setThemePref = function (pref) {
+      if (!['auto', 'light', 'dark'].includes(pref)) return;
+      try { localStorage.setItem('theme_pref', pref); } catch (e) { /* sin almacenamiento */ }
+      applyThemePref(pref);
+    };
+
+    function cycleThemePref() {
+      const order = ['auto', 'light', 'dark'];
+      const next = order[(order.indexOf(currentThemePref()) + 1) % order.length];
+      try { localStorage.setItem('theme_pref', next); } catch (e) { /* sin almacenamiento */ }
+      applyThemePref(next);
+    }
+
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (currentThemePref() === 'auto') applyThemePref('auto');
+    });
+    document.addEventListener('langchange', () => applyThemePref(currentThemePref()));
+    applyThemePref(currentThemePref());
+  </script>
 </body>
 
 </html>

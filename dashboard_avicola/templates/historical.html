@@ -4,12 +4,12 @@
 {% block content %}
 
 <!-- Encabezado -->
-<div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
+<div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
   <div>
-    <h3 class="mb-1"><i class="bi bi-clock-history me-2" style="color:var(--green-mid);"></i><span data-i18n="historical.title">Datos Históricos</span></h3>
+    <h3 class="mb-1"><i class="bi bi-clock-history me-2"></i><span data-i18n="historical.title">Datos Históricos</span></h3>
     <p class="text-muted mb-0 d-none d-md-block" data-i18n="historical.subtitle">Explora y analiza los registros históricos de los sensores</p>
   </div>
-  <div class="d-flex flex-column flex-sm-row gap-2 w-100 w-md-auto">
+  <div class="page-actions">
     <button class="btn btn-primary btn-sm" onclick="refreshData()">
       <i class="bi bi-arrow-clockwise me-1"></i><span data-i18n="historical.btn_refresh">Actualizar</span>
     </button>
@@ -18,13 +18,6 @@
     </button>
   </div>
 </div>
-<nav class="page-breadcrumb">
-  <i class="bi bi-house-fill" style="font-size:0.68rem; color:var(--green-mid);"></i>
-  <span style="color:#cfd8dc;">/</span>
-  <a href="/dashboard" data-i18n="nav.dashboard">Dashboard</a>
-  <span style="color:#cfd8dc;">/</span>
-  <span data-i18n="historical.title">Datos Históricos</span>
-</nav>
 
 <!-- Filtros -->
 <div class="card mb-4">
@@ -51,8 +44,8 @@
           <option value="all" selected>Todos los parámetros</option>
           <option value="temperature">Temperatura</option>
           <option value="humidity">Humedad</option>
-          <option value="nh3">NH3</option>
-          <option value="co2">CO2</option>
+          <option value="nh3">Amoniaco</option>
+          <option value="co2">CO₂</option>
           <option value="oxygen">Oxígeno</option>
         </select>
       </div>
@@ -134,8 +127,8 @@
             <th style="cursor:pointer;" onclick="sortTable('house')"><span data-i18n="historical.col_module">Módulo</span> <span id="sort-house">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('temperature')"><span data-i18n="historical.col_temp">Temperatura (°C)</span> <span id="sort-temperature">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('humidity')"><span data-i18n="historical.col_hum">Humedad (%)</span> <span id="sort-humidity">↕</span></th>
-            <th style="cursor:pointer;" onclick="sortTable('nh3')"><span data-i18n="historical.col_nh3">NH3 (ppm)</span> <span id="sort-nh3">↕</span></th>
-            <th style="cursor:pointer;" onclick="sortTable('co2')"><span data-i18n="historical.col_co2">CO2 (ppm)</span> <span id="sort-co2">↕</span></th>
+            <th style="cursor:pointer;" onclick="sortTable('nh3')"><span data-i18n="historical.col_nh3">Amoniaco (ppm)</span> <span id="sort-nh3">↕</span></th>
+            <th style="cursor:pointer;" onclick="sortTable('co2')"><span data-i18n="historical.col_co2">CO₂ (ppm)</span> <span id="sort-co2">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('co')"><span data-i18n="historical.col_co">CO (ppm)</span> <span id="sort-co">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('oxygen')"><span data-i18n="historical.col_oxygen">Oxígeno (% vol.)</span> <span id="sort-oxygen">↕</span></th>
             <th style="cursor:pointer;" onclick="sortTable('air_velocity')"><span data-i18n="historical.col_air_velocity">Velocidad del aire (m/s)</span> <span id="sort-air_velocity">↕</span></th>
@@ -158,8 +151,9 @@
 
 <!-- Leyenda de colores para estados por variable -->
 <div class="mb-3 small">
-  <span class="legend-box status-normal"></span> <span data-i18n="historical.legend_normal">Normal</span>
-  <span class="ms-3 legend-box status-high"></span> <span data-i18n="historical.legend_high">Alto (peligro)</span>
+  <span class="legend-box status-normal"></span> <span data-i18n="historical.legend_normal">En rango</span>
+  <span class="ms-3 legend-box status-warn"></span> <span data-i18n="historical.legend_warn">Precaución</span>
+  <span class="ms-3 legend-box status-high"></span> <span data-i18n="historical.legend_high">Peligro</span>
   <span class="ms-3 legend-box status-critical"></span> <span data-i18n="historical.legend_critical">Crítico</span>
 </div>
 
@@ -172,14 +166,15 @@
         <div class="btn-group btn-group-sm" role="group">
           <button type="button" class="btn btn-outline-primary active" data-param="temperature" onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_temp">Temperatura</button>
           <button type="button" class="btn btn-outline-primary" data-param="humidity"    onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_hum">Humedad</button>
-          <button type="button" class="btn btn-outline-primary" data-param="nh3"         onclick="switchChart(this.dataset.param)">NH3</button>
-          <button type="button" class="btn btn-outline-primary" data-param="co2"         onclick="switchChart(this.dataset.param)">CO2</button>
+          <button type="button" class="btn btn-outline-primary" data-param="nh3"         onclick="switchChart(this.dataset.param)" data-i18n="dashboard.card_ammonia">Amoniaco</button>
+          <button type="button" class="btn btn-outline-primary" data-param="co2"         onclick="switchChart(this.dataset.param)" data-i18n="dashboard.card_co2">CO₂</button>
           <button type="button" class="btn btn-outline-primary" data-param="co"          onclick="switchChart(this.dataset.param)">CO</button>
           <button type="button" class="btn btn-outline-primary" data-param="oxygen"      onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_oxygen">Oxígeno</button>
           <button type="button" class="btn btn-outline-primary" data-param="air_velocity" onclick="switchChart(this.dataset.param)" data-i18n="historical.btn_air_velocity">Velocidad del aire</button>
         </div>
       </div>
       <canvas id="dataChart"></canvas>
+      <p class="chart-caption" id="chartCaption"></p>
     </div>
   </div>
 </div>
@@ -188,6 +183,7 @@
 
 <script>
   let dataChart;
+  let moduleOrder = [];   // orden fijo de módulos: define el color de cada serie
   let currentPage = 1;
   let pageSize = 50;
   let sortColumn = 'timestamp';
@@ -203,6 +199,7 @@
       if (!res.ok) return;
       const modulos = await res.json();
       const sel = document.getElementById('houseSelect');
+      moduleOrder = modulos.map(m => m.codigo);
       modulos.forEach(m => {
         const opt = document.createElement('option');
         opt.value = m.codigo;
@@ -234,8 +231,11 @@
     const t = thresholds[type];
     if (!t) return '';
 
-    if (value >= t.valor_grave) return 'status-critical';
-    if (value >= t.valor_alto) return 'status-high';
+    // El oxígeno (direccion 'baja') es peligroso cuando baja.
+    const reached = limit => (t.direccion === 'baja' ? value <= limit : value >= limit);
+    if (reached(t.valor_grave)) return 'status-critical';
+    if (reached(t.valor_alto)) return 'status-high';
+    if (reached(t.valor_medio)) return 'status-warn';
     return 'status-normal';
   }
 
@@ -296,11 +296,7 @@
   }
 
   function formatTimestamp(date) {
-    const locale = window.currentLang === 'en' ? 'en-US' : 'es-MX';
-    return date.toLocaleString(locale, {
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit'
-    });
+    return formatDateTime(date);
   }
 
   function renderTable() {
@@ -316,14 +312,14 @@
 
     tbody.innerHTML = pageData.map(row => `
     <tr>
-      <td>${formatTimestamp(row.timestamp)}</td>
+      <td class="cell-datetime">${formatTimestamp(row.timestamp)}</td>
       <td>${row.house}</td>
       <td class="${row.temperature != null ? getCellClass('temperatura', row.temperature) : 'status-empty'}">${row.temperature != null ? row.temperature.toFixed(1) : '-'}</td>
       <td class="${row.humidity != null ? getCellClass('humedad', row.humidity) : 'status-empty'}">${row.humidity != null ? row.humidity.toFixed(1) : '-'}</td>
-      <td class="${row.nh3 != null ? getCellClass('amoniaco', row.nh3) : 'status-empty'}">${row.nh3 != null ? row.nh3.toFixed(2) : '-'}</td>
+      <td class="${row.nh3 != null ? getCellClass('amoniaco', row.nh3) : 'status-empty'}">${row.nh3 != null ? row.nh3.toFixed(1) : '-'}</td>
       <td class="${row.co2 != null ? getCellClass('co2', row.co2) : 'status-empty'}">${row.co2 != null ? row.co2.toFixed(0) : '-'}</td>
-      <td class="${row.co != null ? getCellClass('co', row.co) : 'status-empty'}">${row.co != null ? row.co.toFixed(2) : '-'}</td>
-      <td class="${row.oxygen != null ? getCellClass('oxigeno', row.oxygen) : 'status-empty'}">${row.oxygen != null ? row.oxygen.toFixed(2) : '-'}</td>
+      <td class="${row.co != null ? getCellClass('co', row.co) : 'status-empty'}">${row.co != null ? row.co.toFixed(1) : '-'}</td>
+      <td class="${row.oxygen != null ? getCellClass('oxigeno', row.oxygen) : 'status-empty'}">${row.oxygen != null ? row.oxygen.toFixed(1) : '-'}</td>
       <td class="${row.air_velocity != null ? 'status-normal' : 'status-empty'}">${row.air_velocity != null ? row.air_velocity.toFixed(1) : '-'}</td>
     </tr>
   `).join('');
@@ -446,52 +442,168 @@
     }
   }
 
+  // Intervalo de agregación según el tramo visible: hasta 6 h se dibuja cada
+  // lectura; más allá, el promedio por intervalo con una banda mín–máx, para
+  // que 30 días sigan siendo legibles sin perder los picos.
+  const BUCKETS = [
+    { upTo: 6 * 3600e3,       ms: 0 },
+    { upTo: 2 * 86400e3,      ms: 10 * 60e3 },
+    { upTo: 8 * 86400e3,      ms: 3600e3 },
+    { upTo: 32 * 86400e3,     ms: 3 * 3600e3 },
+    { upTo: Infinity,         ms: 12 * 3600e3 },
+  ];
+
+  function seriesColor(module) {
+    const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    let i = moduleOrder.indexOf(module);
+    if (i < 0) i = moduleOrder.length;
+    return i < 4 ? css(`--c-series-${i + 1}`) : css('--c-ink-3');
+  }
+
+  function withAlpha(color, alpha) {
+    const m = /^#([0-9a-f]{6})$/i.exec(color);
+    if (!m) return color;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
+  function bucketLabel(ms) {
+    if (ms >= 3600e3) return `${ms / 3600e3} h`;
+    return `${ms / 60e3} min`;
+  }
+
   function updateChart() {
     // i18n dispara 'langchange' al cargar, antes de que exista la gráfica.
     if (!dataChart) return;
-    const chartData = filteredData.slice(0, 1000).reverse();
 
     const activeBtn = document.querySelector('.btn-group .active');
     const parameter = activeBtn ? (activeBtn.dataset.param || 'temperature') : 'temperature';
+    const KEYS = ['temperature', 'humidity', 'nh3', 'co2', 'co', 'oxygen', 'air_velocity'];
+    const key = KEYS.includes(parameter) ? parameter : 'temperature';
 
-    let key, color;
-    if (parameter === 'temperature') { key = 'temperature'; color = 'rgba(67, 160, 71, 1)'; }
-    else if (parameter === 'humidity') { key = 'humidity'; color = 'rgba(30, 136, 229, 1)'; }
-    else if (parameter === 'nh3')      { key = 'nh3';         color = 'rgba(251, 140, 0, 1)'; }
-    else if (parameter === 'co2')      { key = 'co2';         color = 'rgba(229, 57, 53, 1)'; }
-    else if (parameter === 'co')       { key = 'co';          color = 'rgba(0, 0, 0, 1)'; }
-    else if (parameter === 'oxygen')   { key = 'oxygen';      color = 'rgba(0, 137, 123, 1)'; }
-    else if (parameter === 'air_velocity') { key = 'air_velocity'; color = 'rgba(100, 100, 200, 1)'; }
-    if (!color) color = 'rgba(67, 160, 71, 1)';
-
-    // Formato {x: Date, y: valor} para escala de tiempo
-    const points = chartData
-      .filter(r => r[key] != null)
-      .map(r => ({ x: r.timestamp, y: r[key] }));
-
-    // Límites absolutos del eje X según el rango seleccionado
+    // Rango del eje: el elegido, pero empezando en la primera lectura.
     const range = document.getElementById('dateRange').value;
     const now = new Date();
     let xMin, xMax;
-
     if (range === 'custom') {
       const from = document.getElementById('fromDate').value;
       const to   = document.getElementById('toDate').value;
-      if (from) xMin = new Date(from.replace(' ', 'T'));
-      if (to)   xMax = new Date(to.replace(' ', 'T'));
+      if (from) xMin = new Date(from.replace(' ', 'T')).getTime();
+      if (to)   xMax = new Date(to.replace(' ', 'T')).getTime();
     } else {
       const msMap = { '24h': 86400000, '7d': 604800000, '30d': 2592000000, '90d': 7776000000 };
       const ms = msMap[range];
-      if (ms) { xMin = new Date(now - ms); xMax = now; }
+      if (ms) { xMin = now - ms; xMax = now.getTime(); }
     }
 
-    dataChart.data.datasets[0].data = points;
-    dataChart.data.datasets[0].label = key.charAt(0).toUpperCase() + key.slice(1);
-    dataChart.data.datasets[0].borderColor = color;
-    dataChart.data.datasets[0].backgroundColor = color.replace('1)', '0.1)');
+    // Lecturas válidas por módulo, ordenadas en el tiempo.
+    const byModule = new Map();
+    filteredData.forEach(r => {
+      const v = r[key];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return;
+      if (!byModule.has(r.house)) byModule.set(r.house, []);
+      byModule.get(r.house).push({ t: r.timestamp.getTime(), v: Number(v) });
+    });
+    byModule.forEach(list => list.sort((a, b) => a.t - b.t));
+
+    let firstT = Infinity, lastT = -Infinity;
+    byModule.forEach(list => {
+      if (list.length) { firstT = Math.min(firstT, list[0].t); lastT = Math.max(lastT, list[list.length - 1].t); }
+    });
+    if (xMin !== undefined && Number.isFinite(firstT)) xMin = Math.max(xMin, firstT);
+    const span = (xMax ?? lastT) - (xMin ?? firstT);
+    const bucketMs = Number.isFinite(span) ? BUCKETS.find(b => span <= b.upTo).ms : 0;
+
+    const modules = [...byModule.keys()].sort((a, b) => {
+      const ia = moduleOrder.indexOf(a), ib = moduleOrder.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a).localeCompare(String(b));
+    });
+    const showBand = bucketMs > 0 && modules.length === 1;
+    const datasets = [];
+
+    modules.forEach(module => {
+      const list = byModule.get(module);
+      let pts;
+      if (bucketMs === 0) {
+        pts = list.map(p => ({ x: p.t, y: p.v }));
+      } else {
+        const buckets = new Map();
+        list.forEach(p => {
+          const k = Math.floor(p.t / bucketMs) * bucketMs;
+          const b = buckets.get(k) || { sum: 0, n: 0, min: Infinity, max: -Infinity };
+          b.sum += p.v; b.n += 1; b.min = Math.min(b.min, p.v); b.max = Math.max(b.max, p.v);
+          buckets.set(k, b);
+        });
+        pts = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([k, b]) => ({
+          x: k + bucketMs / 2, y: b.sum / b.n, min: b.min, max: b.max, n: b.n,
+        }));
+      }
+      // Cortar la línea donde faltan datos (nodo apagado, sin red).
+      // Agregado: un intervalo vacío ya es hueco. Crudo: 6 veces el paso típico.
+      let gapAfter;
+      if (bucketMs > 0) {
+        gapAfter = bucketMs * 1.5;
+      } else {
+        const steps = pts.slice(1).map((p, i) => p.x - pts[i].x).filter(d => d > 0).sort((a, b) => a - b);
+        const typical = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+        gapAfter = Math.max(typical * 6, 120000);
+      }
+      const series = [];
+      pts.forEach((p, i) => {
+        if (i > 0 && p.x - pts[i - 1].x > gapAfter) series.push({ x: pts[i - 1].x + 1, y: null, min: null, max: null });
+        series.push(p);
+      });
+
+      const color = seriesColor(module);
+      datasets.push({
+        label: module,
+        data: series,
+        borderColor: color,
+        backgroundColor: color,
+        pointHoverBackgroundColor: color,
+        borderWidth: 2,
+        tension: 0.25,
+        // Un punto sin vecinos no forma línea: se dibuja como punto para
+        // que un tramo corto de datos no desaparezca.
+        pointRadius: ctx => {
+          const d = ctx.dataset.data, i = ctx.dataIndex;
+          const has = j => d[j] && d[j].y !== null && d[j].y !== undefined;
+          return has(i) && !has(i - 1) && !has(i + 1) ? 3 : 0;
+        },
+        pointHoverRadius: 4,
+        spanGaps: false,
+        fill: false,
+        order: 0,
+      });
+      if (showBand) {
+        const band = withAlpha(color, 0.14);
+        datasets.push({
+          label: '__max', data: series.map(p => ({ x: p.x, y: p.max })), parsing: true,
+          borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: false, fill: false, order: 1,
+          backgroundColor: band,
+        });
+        datasets.push({
+          label: '__min', data: series.map(p => ({ x: p.x, y: p.min })),
+          borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: false, fill: '-1', order: 1,
+          backgroundColor: band,
+        });
+      }
+    });
+
+    dataChart.data.datasets = datasets;
+    dataChart.options.plugins.legend.display = modules.length > 1;
     dataChart.options.scales.x.min = xMin;
     dataChart.options.scales.x.max = xMax;
+    dataChart.$bucketMs = bucketMs;
+    applyHistoricalChartTheme(false);
     dataChart.update();
+
+    const caption = document.getElementById('chartCaption');
+    if (caption) {
+      caption.textContent = !modules.length ? ''
+        : bucketMs === 0 ? t('historical.chart_caption_raw')
+        : t(showBand ? 'historical.chart_caption_band' : 'historical.chart_caption_avg').replace('{interval}', bucketLabel(bucketMs));
+    }
   }
 
   function switchChart(param) {
@@ -504,23 +616,42 @@
 
   function initChart() {
     const ctx = document.getElementById('dataChart');
+    const fmt = v => {
+      if (v === null || v === undefined) return '—';
+      const abs = Math.abs(v);
+      return abs >= 100 ? v.toFixed(0) : v.toFixed(1);
+    };
     dataChart = new Chart(ctx, {
       type: 'line',
-      data: {
-        datasets: [{
-          label: 'Temperature',
-          data: [],
-          borderColor: 'rgba(67, 160, 71, 1)',
-          backgroundColor: 'rgba(67, 160, 71, 0.1)',
-          tension: 0.4,
-          fill: true,
-          pointRadius: 0,
-          pointHoverRadius: 4,
-        }]
-      },
+      data: { datasets: [] },
       options: {
         responsive: true,
-        plugins: { legend: { display: true } },
+        animation: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        plugins: {
+          legend: {
+            display: false,
+            align: 'end',
+            labels: {
+              usePointStyle: true, pointStyle: 'line', boxWidth: 18,
+              filter: item => !String(item.text).startsWith('__'),
+            },
+          },
+          tooltip: {
+            displayColors: true, borderWidth: 1, padding: 10, cornerRadius: 8,
+            filter: item => !String(item.dataset.label).startsWith('__'),
+            callbacks: {
+              label: item => {
+                const p = item.raw || {};
+                const base = `${item.dataset.label}: ${fmt(p.y)}`;
+                if (dataChart.$bucketMs && p.min !== undefined && p.min !== null) {
+                  return `${base}  (${t('historical.tooltip_min')} ${fmt(p.min)} · ${t('historical.tooltip_max')} ${fmt(p.max)})`;
+                }
+                return base;
+              },
+            },
+          },
+        },
         scales: {
           x: {
             type: 'time',
@@ -528,18 +659,47 @@
               tooltipFormat: 'dd/MM/yyyy HH:mm',
               displayFormats: {
                 minute: 'HH:mm',
-                hour:   'd MMM, HH:mm',
+                hour:   'HH:mm',   // el día se muestra en la marca mayor (cambio de día)
                 day:    'd MMM',
                 week:   'd MMM',
                 month:  'MMM yyyy',
               }
             },
-            ticks: { maxRotation: 45, minRotation: 0, maxTicksLimit: 10 }
-          }
+            adapters: { date: { locale: 'es' } },
+            ticks: { maxRotation: 0, minRotation: 0, maxTicksLimit: 10, align: 'inner', includeBounds: false, major: { enabled: true } },
+            grid: {}, border: {},
+          },
+          y: { ticks: { maxTicksLimit: 6 }, grid: {}, border: {} }
         }
       }
     });
+    applyHistoricalChartTheme();
   }
+
+  // Colores de ejes, rejilla y tooltip tomados del tema (claro u oscuro).
+  // Las series se colorean en updateChart(); al cambiar de tema se rehacen.
+  function applyHistoricalChartTheme(redraw = true) {
+    if (!dataChart) return;
+    const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    // Se asignan propiedades sueltas: copiar con {...scale.ticks} arrastra
+    // claves internas de Chart.js (_scriptable) y rompe la gráfica.
+    ['x', 'y'].forEach(axis => {
+      const scale = dataChart.options.scales[axis];
+      scale.ticks.color = css('--c-ink-2');
+      scale.grid.color = css('--c-grid');
+      scale.grid.display = axis === 'y';
+      scale.border.color = css('--c-line');
+    });
+    dataChart.options.scales.x.adapters.date.locale = window.currentLang === 'en' ? 'en' : 'es';
+    dataChart.options.plugins.legend.labels.color = css('--c-ink');
+    const tip = dataChart.options.plugins.tooltip;
+    tip.backgroundColor = css('--c-surface');
+    tip.titleColor = css('--c-ink-2');
+    tip.bodyColor = css('--c-ink');
+    tip.borderColor = css('--c-line-strong');
+    if (redraw) updateChart();
+  }
+  document.addEventListener('themechange', () => applyHistoricalChartTheme());
 
   function refreshData() {
     loadData();
@@ -651,7 +811,7 @@
 
   document.addEventListener('langchange', function () {
     renderTable();
-    updateChart();
+    applyHistoricalChartTheme();   // también cambia el idioma de las fechas del eje
   });
 </script>
 
@@ -742,46 +902,26 @@
     margin-right: 4px;
   }
 
-  .status-normal {
-    background-color: #28a745; /* verde fuerte */
-    color: #fff;
-  }
+  /* El color se gana: en rango la celda es neutra; solo se pintan
+     precaución, peligro y crítico, con texto en negritas además del color. */
+  .legend-box.status-normal { background: var(--c-surface); border: 1px solid var(--c-line-strong); }
+  .legend-box.status-warn     { background: var(--s-warn); }
+  .legend-box.status-high     { background: var(--s-serious); }
+  .legend-box.status-critical { background: var(--s-crit); }
 
-  .status-high {
-    background-color: #ffc107; /* amarillo intenso */
-    color: #212529;
-  }
-
-  .status-critical {
-    background-color: #dc3545; /* rojo fuerte */
-    color: #fff;
-  }
-
-  /* Asegurar que los colores de estado dominen sobre el striping de Bootstrap */
-  .table td.status-normal {
-    background-color: #28a745 !important;
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .table td.status-high {
-    background-color: #ffc107 !important;
-    color: #212529;
-    font-weight: 600;
-  }
-
+  .table td.status-normal { font-variant-numeric: tabular-nums; }
+  .table td.status-warn,
+  .table td.status-high,
   .table td.status-critical {
-    background-color: #dc3545 !important;
-    color: #fff;
-    font-weight: 600;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
   }
+  .table td.status-warn     { background-color: var(--s-warn-bg) !important;    color: var(--s-warn-ink) !important;    box-shadow: inset 3px 0 0 var(--s-warn); }
+  .table td.status-high     { background-color: var(--s-serious-bg) !important; color: var(--s-serious-ink) !important; box-shadow: inset 3px 0 0 var(--s-serious); }
+  .table td.status-critical { background-color: var(--s-crit-bg) !important;    color: var(--s-crit-ink) !important;    box-shadow: inset 3px 0 0 var(--s-crit); }
 
-  /* Celdas sin dato ("-") en gris neutro */
-  .table td.status-empty {
-    background-color: #e9ecef !important; /* gris claro bootstrap-like */
-    color: #6c757d;
-    font-style: italic;
-  }
+  /* Celdas sin dato ("-") */
+  .table td.status-empty { color: var(--c-ink-3); }
 </style>
 
 {% endblock %}

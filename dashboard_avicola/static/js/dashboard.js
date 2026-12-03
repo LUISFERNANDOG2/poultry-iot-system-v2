@@ -2,26 +2,18 @@
 let temperatureChart, humidityChart, ammoniaChart, coChart, co2Chart, oxygenChart;
 let lastRealUpdate = null;   // Timestamp de la última lectura del sensor (para mostrar en UI)
 let lastApiSuccess = null;   // Momento en que live-data respondió OK (para estado de conexión)
-let airVelocityChart = null;  // se crea solo si el toggle de velocidad del aire está activo
+let airVelocityChart = null;  // se crea la primera vez que se muestra la velocidad del aire
 let previousLiveData = null;   // lectura anterior, para los indicadores ▲/▼
 
 // =========================================================
 // DELTA ▲/▼ ENTRE LECTURA ACTUAL Y ANTERIOR
 // =========================================================
 
-function flashValue(elementId) {
-  const el = document.getElementById(elementId);
-  if (!el) return;
-  el.classList.remove('flash');
-  void el.offsetWidth; // force reflow so animation restarts
-  el.classList.add('flash');
-}
-
 function updateDelta(elementId, current, previous, unit) {
   const el = document.getElementById(elementId);
   if (!el) return;
   if (current == null || previous == null) {
-    el.innerHTML = '<span class="delta-neutral">—</span>';
+    el.replaceChildren();   // sin lectura anterior: no se muestra nada
     return;
   }
   const diff = current - previous;
@@ -80,42 +72,114 @@ async function loadMiniAlerts() {
 }
 
 // =========================================================
-// TOGGLE DE VELOCIDAD DEL AIRE
-// No todos los nodos tienen anemómetro; el toggle muestra la tarjeta y la
-// gráfica solo cuando la nave mide velocidad del aire. La preferencia se
-// guarda por navegador.
+// VARIABLES VISIBLES
+// Cada usuario elige qué variables ve en el tablero. Solo cambia la vista:
+// las lecturas se siguen guardando y las alertas se siguen evaluando en la
+// API aunque la variable esté oculta. La preferencia se guarda en este
+// navegador, separada por usuario.
 // =========================================================
 
-const AIR_VELOCITY_STORAGE_KEY = 'air_velocity_enabled';
+// La velocidad del aire empieza apagada: no todos los nodos tienen anemómetro.
+const DASHBOARD_VARIABLES = {
+  temp: true, hum: true, nh3: true, co: true, co2: true, o2: true, vel: false,
+};
+const LEGACY_AIR_VELOCITY_KEY = 'air_velocity_enabled';
+
+function visibleVarsStorageKey() {
+  const username = (window.dashboardUser && window.dashboardUser.username) || 'anon';
+  return `dashboard_visible_vars:${username}`;
+}
+
+function readStorage(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function getVisibleVars() {
+  const visible = { ...DASHBOARD_VARIABLES };
+  const stored = readStorage(visibleVarsStorageKey());
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      Object.keys(visible).forEach(key => {
+        if (typeof parsed[key] === 'boolean') visible[key] = parsed[key];
+      });
+    } catch (e) { /* preferencia dañada: se usan los valores por defecto */ }
+  } else if (readStorage(LEGACY_AIR_VELOCITY_KEY) === 'true') {
+    visible.vel = true;  // respeta el interruptor de velocidad del aire anterior
+  }
+  return visible;
+}
+
+function isVariableVisible(key) {
+  return getVisibleVars()[key] === true;
+}
 
 function isAirVelocityEnabled() {
-  try {
-    return localStorage.getItem(AIR_VELOCITY_STORAGE_KEY) === 'true';
-  } catch (e) {
-    return false;
+  return isVariableVisible('vel');
+}
+
+// Columnas de la rejilla de tarjetas: tantas como quepan (mínimo
+// SENSOR_CARD_MIN_PX cada una), repartiendo las tarjetas visibles en filas
+// lo más parejas posible para no dejar huecos (6 → 3+3, 7 → 4+3).
+const SENSOR_CARD_MIN_PX = 170;
+const SENSOR_GRID_MAX_COLS = 7;
+
+function layoutSensorGrid() {
+  const grid = document.getElementById('sensorGrid');
+  if (!grid) return;
+  const visibleCount = grid.querySelectorAll('.sensor-cell:not(.var-hidden)').length;
+  if (visibleCount === 0) return;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  const fit = Math.floor((grid.clientWidth + gap) / (SENSOR_CARD_MIN_PX + gap));
+  const maxCols = Math.max(1, Math.min(fit, SENSOR_GRID_MAX_COLS, visibleCount));
+  const rows = Math.ceil(visibleCount / maxCols);
+  const cols = Math.ceil(visibleCount / rows);
+  grid.style.setProperty('--sensor-cols-template', `repeat(${cols}, minmax(0, 1fr))`);
+}
+
+function setupVariableToggles() {
+  const grid = document.getElementById('sensorGrid');
+  if (grid && 'ResizeObserver' in window) {
+    new ResizeObserver(() => layoutSensorGrid()).observe(grid);
   }
+  document.querySelectorAll('[data-var-toggle]').forEach(input => {
+    input.addEventListener('change', () => onVariableToggle(input.dataset.varToggle, input.checked));
+  });
+  applyVariableVisibility(getVisibleVars());
 }
 
-function onAirVelocityToggle(enabled) {
-  try { localStorage.setItem(AIR_VELOCITY_STORAGE_KEY, enabled); } catch (e) { /* sin almacenamiento */ }
-  applyAirVelocityToggle(enabled);
+function onVariableToggle(key, enabled) {
+  const visible = getVisibleVars();
+  visible[key] = enabled;
+  try {
+    localStorage.setItem(visibleVarsStorageKey(), JSON.stringify(visible));
+  } catch (e) { /* sin almacenamiento: el cambio dura hasta recargar */ }
+  applyVariableVisibility(visible);
 }
 
-function applyAirVelocityToggle(enabled) {
-  document.querySelectorAll('.card-air-velocity, .chart-air-velocity').forEach(el => {
-    el.style.display = enabled ? '' : 'none';
+function applyVariableVisibility(visible) {
+  Object.keys(DASHBOARD_VARIABLES).forEach(key => {
+    const shown = visible[key] === true;
+    document.querySelectorAll(`[data-var="${key}"]`).forEach(el => {
+      el.classList.toggle('var-hidden', !shown);
+    });
+    const input = document.querySelector(`[data-var-toggle="${key}"]`);
+    if (input) input.checked = shown;
   });
 
-  if (enabled) {
-    if (!airVelocityChart) {
-      airVelocityChart = initChart(
-        document.getElementById('airVelocityChart'),
-        t('dashboard.chart_air_velocity'),
-        "#6464c8"
-      );
+  layoutSensorGrid();
+  const anyVisible = Object.keys(DASHBOARD_VARIABLES).some(key => visible[key] === true);
+  const emptyMsg = document.getElementById('noVariablesMsg');
+  if (emptyMsg) emptyMsg.hidden = anyVisible;
+
+  // La gráfica de velocidad del aire se crea la primera vez que se muestra.
+  if (visible.vel && !airVelocityChart) {
+    const canvas = document.getElementById('airVelocityChart');
+    if (canvas) {
+      airVelocityChart = initChart(canvas, t('dashboard.chart_air_velocity'), null);
+      const range = document.getElementById('rangeSelect');
+      if (range && range.value !== 'custom') loadHistorical(range.value);
     }
-    const range = document.getElementById('rangeSelect');
-    if (range && range.value !== 'custom') loadHistorical(range.value);
   }
 }
 
@@ -130,31 +194,204 @@ function updateMetricCards(data) {
     const element = document.getElementById(elementId);
     if (!element) return;
 
-    if (value === null || value === undefined || value === "") {
-      element.textContent = `-- ${unit}`;
+    // Número y unidad van en elementos separados para que la unidad no
+    // empuje al número ni cambie el ancho de la tarjeta.
+    const numericValue = (value === null || value === undefined || value === "")
+      ? NaN : Number(value);
+    if (!Number.isFinite(numericValue)) {
+      // El módulo no envió esta variable (sin sensor o sin respuesta):
+      // se dice con texto en vez de un guion que parece un valor.
+      const none = document.createElement('span');
+      none.className = 'sensor-novalue';
+      none.textContent = t('dashboard.no_reading');
+      element.replaceChildren(none);
       return;
     }
-
-    const numericValue = Number(value);
-    element.textContent = Number.isFinite(numericValue)
-      ? `${numericValue.toFixed(decimals)} ${unit}`
-      : `-- ${unit}`;
+    const number = document.createElement('span');
+    number.className = 'sensor-number';
+    number.textContent = numericValue.toFixed(decimals);
+    const unitEl = document.createElement('span');
+    unitEl.className = 'sensor-unit';
+    unitEl.textContent = unit;
+    element.replaceChildren(number, unitEl);
   };
 
   setMetric("temp", data.temperatura, 1, "°C");
   setMetric("hum", data.humedad, 1, "%");
-  setMetric("ammonia", data.amoniaco, 2, "ppm");
-  setMetric("co", data.co, 2, "ppm");
+  // Los sensores de gas no resuelven centésimas de ppm: 1 decimal basta.
+  setMetric("ammonia", data.amoniaco, 1, "ppm");
+  setMetric("co", data.co, 1, "ppm");
   setMetric("co2", data.co2, 0, "ppm");
-  setMetric("oxygen", data.oxigeno, 2, "%");
+  setMetric("oxygen", data.oxigeno, 1, "%");
 
   const airVelocityEnabled = isAirVelocityEnabled();
   if (airVelocityEnabled) {
     setMetric("air_velocity", data.velocidad_aire, 1, "m/s");
   }
 
-  ['temp', 'hum', 'ammonia', 'co', 'co2', 'oxygen'].forEach(flashValue);
-  if (airVelocityEnabled) flashValue('air_velocity');
+  lastLiveData = data;
+  applyCardStates();
+}
+
+// =========================================================
+// ESTADO DE LA NAVE
+// Cada tarjeta se pinta solo si su variable alcanzó un umbral (precaución,
+// peligro o crítico). El oxígeno se evalúa al revés: el riesgo es que baje.
+// La franja de estado resume en una frase la peor condición de la nave.
+// =========================================================
+
+const CARD_DEFS = [
+  { varKey: 'temp', el: 'temp',         field: 'temperatura',    threshold: 'temperatura', label: 'dashboard.card_temp',         unit: '°C',  decimals: 1 },
+  { varKey: 'hum',  el: 'hum',          field: 'humedad',        threshold: 'humedad',     label: 'dashboard.card_hum',          unit: '%',   decimals: 1 },
+  { varKey: 'nh3',  el: 'ammonia',      field: 'amoniaco',       threshold: 'amoniaco',    label: 'dashboard.card_ammonia',      unit: 'ppm', decimals: 1 },
+  { varKey: 'co',   el: 'co',           field: 'co',             threshold: 'co',          label: 'dashboard.card_co',           unit: 'ppm', decimals: 1 },
+  { varKey: 'co2',  el: 'co2',          field: 'co2',            threshold: 'co2',         label: 'dashboard.card_co2',          unit: 'ppm', decimals: 0 },
+  { varKey: 'o2',   el: 'oxygen',       field: 'oxigeno',        threshold: 'oxigeno',     label: 'dashboard.card_oxygen',       unit: '%',   decimals: 1 },
+  { varKey: 'vel',  el: 'air_velocity', field: 'velocidad_aire', threshold: null,          label: 'dashboard.card_air_velocity', unit: 'm/s', decimals: 1 },
+];
+const STATE_RANK = { none: 0, ok: 1, warn: 2, serious: 3, crit: 4 };
+const STATE_ICONS = {
+  ok: 'bi-check-circle-fill', warn: 'bi-exclamation-circle-fill',
+  serious: 'bi-exclamation-triangle-fill', crit: 'bi-x-octagon-fill',
+  stale: 'bi-clock-history', pending: 'bi-hourglass-split', none: 'bi-sliders',
+  offline: 'bi-wifi-off',
+};
+// El nodo publica cada 10 s; más de 60 s sin lecturas = datos viejos.
+const STALE_AFTER_MS = 60000;
+
+let currentThresholds = {};   // variable -> {valor_medio, valor_alto, valor_grave, direccion}
+let lastLiveData = null;
+const previousCardStates = {};
+
+async function loadCardThresholds() {
+  try {
+    const res = await fetch(`${getBaseUrl()}/api/umbrales`);
+    if (!res.ok) return;
+    const rows = await res.json();
+    currentThresholds = {};
+    (Array.isArray(rows) ? rows : []).forEach(row => { currentThresholds[row.variable] = row; });
+    applyCardStates();
+    refreshChartThresholds();
+  } catch (e) { /* sin umbrales: tarjetas neutras */ }
+}
+
+// Devuelve { state, level, limit } para un valor; state 'ok' si está en rango.
+function evaluateThreshold(variable, value) {
+  const th = currentThresholds[variable];
+  if (!th || value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return { state: 'none' };
+  }
+  const v = Number(value);
+  const lower = th.direccion === 'baja';
+  const reached = limit => (lower ? v <= limit : v >= limit);
+  if (reached(th.valor_grave)) return { state: 'crit', limit: th.valor_grave, lower };
+  if (reached(th.valor_alto)) return { state: 'serious', limit: th.valor_alto, lower };
+  if (reached(th.valor_medio)) return { state: 'warn', limit: th.valor_medio, lower };
+  return { state: 'ok', lower };
+}
+
+function isLiveDataStale() {
+  return !lastRealUpdate || (Date.now() - lastRealUpdate.getTime()) > STALE_AFTER_MS;
+}
+
+function formatValue(def, value) {
+  return `${Number(value).toFixed(def.decimals)} ${def.unit}`;
+}
+
+function applyCardStates() {
+  const stale = isLiveDataStale();
+  CARD_DEFS.forEach(def => {
+    const valueEl = document.getElementById(def.el);
+    const card = valueEl && valueEl.closest('.sensor-card');
+    if (!card) return;
+    const value = lastLiveData ? lastLiveData[def.field] : null;
+    const result = def.threshold && !stale ? evaluateThreshold(def.threshold, value) : { state: 'none' };
+    const state = STATE_RANK[result.state] >= STATE_RANK.warn ? result.state : 'ok';
+
+    if (previousCardStates[def.varKey] && previousCardStates[def.varKey] !== state) {
+      card.classList.remove('state-changed');
+      void card.offsetWidth;
+      card.classList.add('state-changed');
+    }
+    previousCardStates[def.varKey] = state;
+    card.dataset.state = state;
+    card.dataset.stale = String(stale && !!lastLiveData);
+
+    const statusEl = document.getElementById(`${def.el}_status`);
+    if (statusEl) {
+      statusEl.replaceChildren();
+      if (state !== 'ok') {
+        const icon = document.createElement('i');
+        icon.className = `bi ${STATE_ICONS[state]}`;
+        icon.setAttribute('aria-hidden', 'true');
+        const level = document.createElement('span');
+        level.textContent = t('status.level_' + state);
+        const limit = document.createElement('span');
+        limit.className = 'status-limit';
+        limit.textContent = `${result.lower ? '≤' : '≥'} ${result.limit} ${def.unit}`;
+        statusEl.append(icon, level, limit);
+      }
+    }
+  });
+  renderStatusBand();
+}
+
+function setStatusBand(state, headline, detail) {
+  const band = document.getElementById('statusBand');
+  if (!band) return;
+  band.dataset.state = state;
+  const icon = document.getElementById('statusIcon');
+  if (icon) icon.className = `bi ${STATE_ICONS[state] || STATE_ICONS.pending} status-band-icon`;
+  const h = document.getElementById('statusHeadline');
+  if (h) { h.removeAttribute('data-i18n'); h.textContent = headline; }
+  const d = document.getElementById('statusDetail');
+  if (d) d.textContent = detail || '';
+}
+
+function renderStatusBand() {
+  const moduleSelect = document.getElementById('moduleSelect');
+  const modulo = moduleSelect && moduleSelect.value ? moduleSelect.value : '';
+
+  if (!lastLiveData || !lastRealUpdate) {
+    setStatusBand('pending', t('status.waiting'), modulo ? `${t('dashboard.lbl_module')} ${modulo}` : '');
+    return;
+  }
+  if (isLiveDataStale()) {
+    setStatusBand('stale', `${t('status.stale_title')} ${modulo}`.trim(),
+      `${t('status.stale_detail')} ${formatTimeAgo(lastRealUpdate).toLowerCase()}`);
+    return;
+  }
+  if (Object.keys(currentThresholds).length === 0) {
+    setStatusBand('none', t('status.no_thresholds'), t('status.no_thresholds_detail'));
+    return;
+  }
+
+  const findings = CARD_DEFS
+    .filter(def => def.threshold)
+    .map(def => ({ def, value: lastLiveData[def.field], ...evaluateThreshold(def.threshold, lastLiveData[def.field]) }))
+    .filter(f => STATE_RANK[f.state] >= STATE_RANK.warn)
+    .sort((a, b) => STATE_RANK[b.state] - STATE_RANK[a.state]);
+
+  if (findings.length === 0) {
+    const measured = CARD_DEFS.filter(def => def.threshold && currentThresholds[def.threshold] &&
+      lastLiveData[def.field] !== null && lastLiveData[def.field] !== undefined).length;
+    setStatusBand('ok', t('status.all_ok'), t('status.all_ok_detail').replace('{n}', measured));
+    return;
+  }
+
+  const worst = findings[0];
+  const name = t(worst.def.label);
+  const headline = `${name} ${t('status.in_level_' + worst.state)}: ${formatValue(worst.def, worst.value)}`;
+  const sign = worst.lower ? t('status.below') : t('status.above');
+  let detail = `${sign} ${t('status.threshold_of_' + worst.state)} (${worst.limit} ${worst.def.unit})`;
+  if (worst.def.varKey && !isVariableVisible(worst.def.varKey)) {
+    detail += `. ${t('status.hidden_variable')}`;
+  }
+  if (findings.length > 1) {
+    const others = findings.slice(1).map(f => t(f.def.label)).join(', ');
+    detail += `. ${t('status.also_out')}: ${others}`;
+  }
+  setStatusBand(worst.state, headline, detail);
 }
 
 // =========================================================
@@ -170,19 +407,23 @@ async function initializeDashboard() {
   setupRangeSelector();
 
   // Inicializar gráficas siempre visibles
-  temperatureChart = initChart(document.getElementById('temperatureChart'), t('dashboard.chart_temp'), "#43a047");
-  humidityChart = initChart(document.getElementById('humidityChart'), t('dashboard.chart_hum'), "#1e88e5");
-  ammoniaChart = initChart(document.getElementById('ammoniaChart'), t('dashboard.chart_nh3'), "#fb8c00");
-  coChart = initChart(document.getElementById('coChart'), t('dashboard.chart_co'), "#43a047");
-  co2Chart = initChart(document.getElementById('co2Chart'), t('dashboard.chart_co2'), "#e53935");
-  oxygenChart = initChart(document.getElementById('oxygenChart'), t('dashboard.chart_oxygen'), "#00897b");
+  temperatureChart = initChart(document.getElementById('temperatureChart'), t('dashboard.chart_temp'), 'temperatura');
+  humidityChart = initChart(document.getElementById('humidityChart'), t('dashboard.chart_hum'), 'humedad');
+  ammoniaChart = initChart(document.getElementById('ammoniaChart'), t('dashboard.chart_nh3'), 'amoniaco');
+  coChart = initChart(document.getElementById('coChart'), t('dashboard.chart_co'), 'co');
+  co2Chart = initChart(document.getElementById('co2Chart'), t('dashboard.chart_co2'), 'co2');
+  oxygenChart = initChart(document.getElementById('oxygenChart'), t('dashboard.chart_oxygen'), 'oxigeno');
 
-  // La gráfica de velocidad del aire se crea en applyAirVelocityToggle()
+  // La gráfica de velocidad del aire se crea en applyVariableVisibility()
 
-  // Cargar datos iniciales
+  // Cargar datos iniciales (la primera lectura sin esperar al intervalo)
+  updateLiveData();
+  loadCardThresholds();
   loadHistorical("24h");
   loadMiniAlerts();
 }
+
+setInterval(loadCardThresholds, 60000);
 
 // =========================================================
 // FUNCIONES DE GRÁFICAS
@@ -197,53 +438,192 @@ const MODULE_COLORS = {
   'M5': { primary: '#8e24aa', secondary: '#8e24aa33' }
 };
 
-function initChart(ctx, label, color) {
-  return new Chart(ctx, {
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// Líneas de umbral (precaución / peligro / crítico) dentro de la gráfica.
+const thresholdLinesPlugin = {
+  id: 'thresholdLines',
+  afterDatasetsDraw(chart) {
+    const th = chart.$thresholdVariable && currentThresholds[chart.$thresholdVariable];
+    if (!th) return;
+    const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+    [['valor_medio', 'warn'], ['valor_alto', 'serious'], ['valor_grave', 'crit']].forEach(([key, state]) => {
+      const value = th[key];
+      if (value === null || value === undefined) return;
+      const py = y.getPixelForValue(value);
+      if (py < top || py > bottom) return;
+      ctx.save();
+      ctx.strokeStyle = cssVar(`--s-${state}`);
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(left, py); ctx.lineTo(right, py); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = cssVar(`--s-${state}-ink`);
+      ctx.font = "600 11px 'Inter', sans-serif";
+      ctx.textAlign = 'right';
+      // Junto al borde superior la etiqueta va debajo de la línea para no cortarse.
+      const below = py - 16 < top;
+      ctx.textBaseline = below ? 'top' : 'bottom';
+      ctx.fillText(`${t('status.level_' + state)} ${value}`, right - 4, below ? py + 3 : py - 3);
+      ctx.restore();
+    });
+  },
+};
+
+// Gráfica sin lecturas en el rango: se dice en vez de mostrar ejes vacíos.
+const emptyStatePlugin = {
+  id: 'emptyState',
+  afterDraw(chart) {
+    const hasData = chart.data.datasets[0].data.some(p => p && p.y !== null && p.y !== undefined);
+    if (hasData) return;
+    const { ctx, chartArea: { left, right, top, bottom } } = chart;
+    ctx.save();
+    ctx.fillStyle = cssVar('--c-surface');
+    ctx.globalAlpha = 0.82;
+    ctx.fillRect(left, top, right - left, bottom - top);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cssVar('--c-ink-2');
+    ctx.font = "500 13px 'Inter', sans-serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // En gráficas angostas el mensaje se parte en dos líneas.
+    const text = t('dashboard.chart_no_data');
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    if (ctx.measureText(text).width <= right - left - 24) {
+      ctx.fillText(text, cx, cy);
+    } else {
+      const words = text.split(' ');
+      const half = Math.ceil(words.length / 2);
+      ctx.fillText(words.slice(0, half).join(' '), cx, cy - 9);
+      ctx.fillText(words.slice(half).join(' '), cx, cy + 9);
+    }
+    ctx.restore();
+  },
+};
+
+// Línea vertical bajo el cursor, para leer valor y hora.
+const crosshairPlugin = {
+  id: 'crosshair',
+  afterDraw(chart) {
+    const active = chart.tooltip && chart.tooltip.getActiveElements();
+    if (!active || !active.length) return;
+    const x = active[0].element.x;
+    const { ctx, chartArea: { top, bottom } } = chart;
+    ctx.save();
+    ctx.strokeStyle = cssVar('--c-line-strong');
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+    ctx.restore();
+  },
+};
+
+function chartThemeOptions() {
+  const ink2 = cssVar('--c-ink-2');
+  const grid = cssVar('--c-grid');
+  return {
+    ticks: { color: ink2, font: { family: "'Inter', sans-serif", size: 11 } },
+    grid: { color: grid, drawTicks: false },
+    border: { color: cssVar('--c-line') },
+  };
+}
+
+function applyChartTheme(chart) {
+  if (!chart) return;
+  const theme = chartThemeOptions();
+  const ds = chart.data.datasets[0];
+  ds.borderColor = cssVar('--c-data');
+  ds.backgroundColor = cssVar('--c-data-fill');
+  ds.pointHoverBackgroundColor = cssVar('--c-data');
+  ds.pointHoverBorderColor = cssVar('--c-surface');
+  ['x', 'y'].forEach(axis => {
+    Object.assign(chart.options.scales[axis].ticks, theme.ticks);
+    Object.assign(chart.options.scales[axis].grid, theme.grid);
+    chart.options.scales[axis].border = theme.border;
+  });
+  chart.options.scales.x.grid.display = false;
+  const tip = chart.options.plugins.tooltip;
+  tip.backgroundColor = cssVar('--c-surface');
+  tip.titleColor = cssVar('--c-ink-2');
+  tip.bodyColor = cssVar('--c-ink');
+  tip.borderColor = cssVar('--c-line-strong');
+  chart.update('none');
+}
+
+// Ajusta el eje Y para que se vea el umbral más cercano (precaución).
+function applyChartThreshold(chart) {
+  if (!chart) return;
+  const th = chart.$thresholdVariable && currentThresholds[chart.$thresholdVariable];
+  chart.options.scales.y.suggestedMax = undefined;
+  chart.options.scales.y.suggestedMin = undefined;
+  if (th) {
+    if (th.direccion === 'baja') chart.options.scales.y.suggestedMin = th.valor_medio;
+    else chart.options.scales.y.suggestedMax = th.valor_medio;
+  }
+  chart.update('none');
+}
+
+function allCharts() {
+  return [temperatureChart, humidityChart, ammoniaChart, coChart, co2Chart, oxygenChart, airVelocityChart].filter(Boolean);
+}
+
+function refreshChartThresholds() {
+  allCharts().forEach(applyChartThreshold);
+}
+
+document.addEventListener('themechange', () => allCharts().forEach(applyChartTheme));
+
+function initChart(ctx, label, thresholdVariable) {
+  const chart = new Chart(ctx, {
     type: 'line',
     data: {
       labels: [],
       datasets: [{
         label,
         data: [],
-        borderColor: color,
-        backgroundColor: color + "33",
+        borderWidth: 2,
         fill: false,
-        tension: 0.3,
-        pointRadius: 2,
-        pointHoverRadius: 4
+        tension: 0.25,
+        // Un punto sin vecinos (tramo corto entre huecos) se dibuja como punto.
+        pointRadius: ctx => {
+          const d = ctx.dataset.data, i = ctx.dataIndex;
+          const has = j => d[j] && d[j].y !== null && d[j].y !== undefined;
+          return has(i) && !has(i - 1) && !has(i + 1) ? 3 : 0;
+        },
+        pointHoverRadius: 4,
+        pointHoverBorderWidth: 2,
+        spanGaps: false,
       }]
     },
+    plugins: [thresholdLinesPlugin, crosshairPlugin, emptyStatePlugin],
     options: {
       responsive: true,
       animation: false,
-      interaction: { intersect: false },
+      interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: {
-          display: true,
-          position: 'top',
-          labels: {
-            usePointStyle: true,
-            padding: 15
-          }
-        },
+        legend: { display: false },   // una sola serie: el título ya la nombra
         tooltip: {
-          mode: 'index',
-          intersect: false,
-          backgroundColor: 'rgba(0,0,0,0.8)',
-          titleColor: '#fff',
-          bodyColor: '#fff',
-          borderColor: '#ddd',
-          borderWidth: 1
+          displayColors: false,
+          borderWidth: 1,
+          padding: 10,
+          cornerRadius: 8,
+          titleFont: { family: "'Inter', sans-serif", weight: '500', size: 11 },
+          bodyFont: { family: "'Inter', sans-serif", weight: '600', size: 13 },
+          callbacks: {
+            label: item => `${item.formattedValue}`,
+          },
         }
       },
       scales: {
         x: {
           type: 'time',
           time: {
-            tooltipFormat: 'dd/MM/yyyy HH:mm',
+            tooltipFormat: 'dd/MM/yyyy HH:mm:ss',
             displayFormats: {
               minute: 'HH:mm',
-              hour:   'd MMM, HH:mm',
+              hour:   'HH:mm',   // el día se muestra en la marca mayor (cambio de día)
               day:    'd MMM',
               week:   'd MMM',
               month:  'MMM yyyy',
@@ -251,21 +631,21 @@ function initChart(ctx, label, color) {
           },
           adapters: { date: { locale: 'es' } },
           bounds: 'data',
-          grid: {
-            display: true,
-            color: 'rgba(0,0,0,0.1)'
-          }
+          ticks: { maxRotation: 0, autoSkipPadding: 24, align: 'inner', maxTicksLimit: 6, includeBounds: false, major: { enabled: true } },
+          grid: {},
         },
-        y: { 
+        y: {
           beginAtZero: false,
-          grid: {
-            display: true,
-            color: 'rgba(0,0,0,0.1)'
-          }
+          ticks: { maxTicksLimit: 6 },
+          grid: {},
         }
       }
     }
   });
+  chart.$thresholdVariable = thresholdVariable;
+  applyChartTheme(chart);
+  applyChartThreshold(chart);
+  return chart;
 }
 
 
@@ -315,46 +695,53 @@ function getRangeFromUI() {
   return ms ? { min: new Date(now - ms), max: now } : null;
 }
 
-function updateChart(chart, labels, data) {
+function updateChart(chart, timestamps, data) {
   if (!chart) return;
 
-  const safeLabels = [];
-  const safeValues = [];
-
-  (labels || []).forEach((timestamp, index) => {
+  const points = [];
+  (timestamps || []).forEach((timestamp, index) => {
     const rawValue = (data || [])[index];
-
-    if (
-      rawValue === null ||
-      rawValue === undefined ||
-      rawValue === ""
-    ) {
-      return;
-    }
-
+    if (rawValue === null || rawValue === undefined || rawValue === "") return;
     const value = Number(rawValue);
     const date = parseTimestamp(timestamp);
+    if (!Number.isFinite(value) || Number.isNaN(date.getTime())) return;
+    points.push({ x: date.getTime(), y: value });
+  });
+  points.sort((a, b) => a.x - b.x);
 
-    if (!Number.isFinite(value) || Number.isNaN(date.getTime())) {
-      return;
+  // Si entre dos lecturas pasa mucho más tiempo que el intervalo habitual
+  // (nodo apagado, sin red), se inserta un punto nulo para cortar la línea
+  // y no dibujar una recta que sugiera datos que nunca existieron.
+  const steps = points.slice(1).map((p, i) => p.x - points[i].x).filter(d => d > 0).sort((a, b) => a - b);
+  const typicalStep = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+  const gapAfter = Math.max(typicalStep * 6, 120000);
+  const series = [];
+  points.forEach((p, i) => {
+    if (i > 0 && p.x - points[i - 1].x > gapAfter) {
+      series.push({ x: points[i - 1].x + 1, y: null });
     }
-
-    safeLabels.push(
-      date.toLocaleTimeString("es-MX", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    );
-    safeValues.push(value);
+    series.push(p);
   });
 
-  chart.options.scales.x.type = "category";
-  chart.options.scales.x.min = undefined;
-  chart.options.scales.x.max = undefined;
+  // Eje de tiempo real: un hueco de 2 h ocupa el espacio de 2 h. Empieza en
+  // la primera lectura (si el módulo lleva menos tiempo que el rango, los
+  // datos no quedan apretados en la orilla) y termina en "ahora", así se ve
+  // si el módulo dejó de enviar.
+  const x = chart.options.scales.x;
+  const range = getRangeFromUI();
+  x.type = 'time';
+  if (range) {
+    const first = points.length ? points[0].x : range.min.getTime();
+    x.min = Math.max(range.min.getTime(), first);
+    x.max = range.max.getTime();
+  } else {
+    x.min = undefined;
+    x.max = undefined;
+  }
+  x.adapters.date.locale = window.currentLang === 'en' ? 'en' : 'es';
 
-  chart.data.labels = safeLabels;
-  chart.data.datasets[0].data = safeValues;
+  chart.data.labels = [];
+  chart.data.datasets[0].data = series;
   chart.update("none");
 }
 
@@ -408,20 +795,35 @@ async function updateParvadaInfo() {
     const res = await fetch(`${getBaseUrl()}/api/parvada/${modulo}`);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
-    if (!data.parvada) { card.style.display = 'none'; return; }
+    if (!data.parvada) { card.style.display = 'none'; setDashboardTitle(null); return; }
 
     const { semana, dia_semana } = data.parvada;
-    const semLabel = t('dashboard.parvada_sem');
-    const diaLabel = t('dashboard.parvada_dia');
+    const granja = data.granja ? data.granja.nombre : null;
+    const nave = data.nave ? data.nave.nombre : null;
 
-    document.getElementById('parvadaGranja').textContent = data.granja ? data.granja.nombre : '—';
-    document.getElementById('parvadaNave').textContent   = data.nave   ? data.nave.nombre   : '—';
-    document.getElementById('parvadaSemanaNum').textContent = `${semLabel} ${semana}`;
-    document.getElementById('parvadaDia').textContent       = `${diaLabel} ${dia_semana} / 7`;
+    document.getElementById('parvadaGranja').textContent = granja || '—';
+    document.getElementById('parvadaNave').textContent   = nave || '—';
+    document.getElementById('parvadaSemanaNum').textContent = `${t('dashboard.flock_week')} ${semana}`;
+    document.getElementById('parvadaDia').textContent       = `${t('dashboard.flock_day')} ${dia_semana} ${t('dashboard.flock_of')} 7`;
+    setDashboardTitle(granja && nave ? `${granja} / ${nave}` : (nave || granja));
 
     card.style.display = '';
   } catch {
     card.style.display = 'none';
+    setDashboardTitle(null);
+  }
+}
+
+// El título del tablero es el lugar (granja / nave); sin parvada, "Tablero".
+function setDashboardTitle(place) {
+  const title = document.getElementById('dashTitle');
+  if (!title) return;
+  if (place) {
+    title.removeAttribute('data-i18n');
+    title.textContent = place;
+  } else {
+    title.setAttribute('data-i18n', 'dashboard.title');
+    title.textContent = t('dashboard.title');
   }
 }
 
@@ -560,10 +962,13 @@ function formatTimeAgo(date) {
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
 
-  if (seconds < 60) return 'Hace ' + seconds + ' segundos';
-  if (minutes < 60) return 'Hace ' + minutes + ' minuto' + (minutes > 1 ? 's' : '');
-  if (hours < 24) return 'Hace ' + hours + ' hora' + (hours > 1 ? 's' : '');
-  return 'Hace ' + days + ' día' + (days > 1 ? 's' : '');
+  const rtf = new Intl.RelativeTimeFormat(window.currentLang === 'en' ? 'en' : 'es', { numeric: 'always' });
+  let text;
+  if (seconds < 60) text = rtf.format(-seconds, 'second');
+  else if (minutes < 60) text = rtf.format(-minutes, 'minute');
+  else if (hours < 24) text = rtf.format(-hours, 'hour');
+  else text = rtf.format(-days, 'day');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 async function loadHistorical(range, from = null, to = null, clearFirst = false) {
@@ -650,15 +1055,10 @@ async function updateLiveData() {
     if (data && data.timestamp) {
       const lastTs = parseTimestamp(data.timestamp);
       lastRealUpdate = lastTs;
+      applyCardStates();
 
-      const dateStr = lastTs.toLocaleDateString('es-MX', {
-        year: 'numeric', month: '2-digit', day: '2-digit'
-      });
-      const timeStr = lastTs.toLocaleTimeString('es-MX', {
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-      });
-
-      document.getElementById('lastUpdate').textContent = `${dateStr} ${timeStr}`;
+      const lastUpdateEl = document.getElementById('lastUpdate');
+      if (lastUpdateEl) lastUpdateEl.textContent = formatDateTime(lastTs);
     }
   } catch (err) {
     console.error('Error actualizando live data:', err);
@@ -673,31 +1073,30 @@ setInterval(() => {
   const status  = document.getElementById("connectionStatus");
   const dot     = document.getElementById("connectionDot");
   const timeAgoEl = document.getElementById("lastUpdateTime");
-  const lastDataTimeEl = document.getElementById("lastDataTime");
 
   if (!lastApiSuccess) {
-    if (status) { status.className = 'fw-semibold text-muted'; status.textContent = t('dashboard.disconnected'); }
+    if (status) status.textContent = t('status.connecting');
     if (dot)    dot.className = 'live-dot pending';
     if (timeAgoEl) timeAgoEl.textContent = "";
     return;
   }
 
-  const secondsSinceApi = (Date.now() - lastApiSuccess) / 1000;
-  const isConnected = secondsSinceApi <= 30;
+  const apiOk = (Date.now() - lastApiSuccess) / 1000 <= 30;
+  const stale = isLiveDataStale();
+  let key = 'status.online';
+  let dotClass = 'connected';
+  if (!apiOk) { key = 'status.server_unreachable'; dotClass = 'disconnected'; }
+  else if (stale) { key = 'status.no_recent_data'; dotClass = 'stale'; }
 
-  if (status) {
-    status.className = `fw-semibold ${isConnected ? 'text-success' : 'text-danger'}`;
-    status.textContent = isConnected ? t('dashboard.connected') : t('dashboard.disconnected');
+  if (status) status.textContent = t(key);
+  if (dot) dot.className = `live-dot ${dotClass}`;
+  if (timeAgoEl) {
+    timeAgoEl.textContent = lastRealUpdate
+      ? formatDateTime(lastRealUpdate, { date: false })
+      : '';
   }
-  if (dot) dot.className = `live-dot ${isConnected ? 'connected' : 'disconnected'}`;
-
-  if (timeAgoEl && lastRealUpdate) {
-    const sensorDiff = (Date.now() - lastRealUpdate.getTime()) / 1000;
-    timeAgoEl.textContent = sensorDiff > 10 ? `· ${formatTimeAgo(lastRealUpdate)}` : '';
-  }
-  if (lastDataTimeEl && lastRealUpdate) {
-    lastDataTimeEl.textContent = lastRealUpdate.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
+  // Re-evalúa estados cuando los datos envejecen aunque no lleguen lecturas.
+  applyCardStates();
 }, 2000);
 
 function createHistoricalStatus() {
@@ -747,7 +1146,24 @@ const THRESHOLD_SLIDER_CONFIG = {
   humedad: { min: 0, max: 100, step: 1 },
   co: { min: 0, max: 500, step: 1 },
   co2: { min: 400, max: 5000, step: 10 },
-  amoniaco: { min: 0, max: 100, step: 1 }
+  amoniaco: { min: 0, max: 100, step: 1 },
+  oxigeno: { min: 0, max: 25, step: 0.1 }
+};
+
+// Valores sugeridos cuando una variable aún no tiene umbral (igual que
+// DEFAULT_UMBRALES en la API). El oxígeno va en orden descendente: alerta al bajar.
+const THRESHOLD_DEFAULTS = {
+  temperatura: [25, 30, 35],
+  humedad: [60, 75, 85],
+  co: [10, 20, 30],
+  co2: [1000, 1500, 2000],
+  amoniaco: [20, 30, 40],
+  oxigeno: [19.5, 19.0, 18.0],
+};
+const THRESHOLD_LOWER_IS_WORSE = new Set(['oxigeno']);
+const THRESHOLD_LABEL_KEYS = {
+  temperatura: 'dashboard.card_temp', humedad: 'dashboard.card_hum', co: 'dashboard.card_co',
+  co2: 'dashboard.card_co2', amoniaco: 'dashboard.card_ammonia', oxigeno: 'dashboard.card_oxygen',
 };
 
 function getThresholdSliderConfig(variable) {
@@ -778,36 +1194,30 @@ async function loadThresholds() {
     const tbody = document.getElementById('thresholdsTableBody');
     tbody.innerHTML = '';
 
-    // Order: temp, hum, co, co2, ammonia
-    const order = ['temperatura', 'humedad', 'co', 'co2', 'amoniaco'];
-
-    let items = data;
-
-    // If there are no thresholds yet, create empty rows so the user can define them
-    if (!Array.isArray(items) || items.length === 0) {
-      items = order.map(variable => ({
-        variable,
-        valor_medio: '',
-        valor_alto: '',
-        valor_grave: ''
-      }));
-    } else {
-      // Sort data based on preferred order
-      items.sort((a, b) => order.indexOf(a.variable) - order.indexOf(b.variable));
-    }
+    // Siempre se muestran todas las variables; las que no tienen umbral
+    // guardado aparecen con los valores sugeridos.
+    const order = ['temperatura', 'humedad', 'co', 'co2', 'amoniaco', 'oxigeno'];
+    const saved = new Map((Array.isArray(data) ? data : []).map(item => [item.variable, item]));
+    const items = order.map(variable => {
+      const [medio, alto, grave] = THRESHOLD_DEFAULTS[variable];
+      const current = saved.get(variable);
+      return current || { variable, valor_medio: medio, valor_alto: alto, valor_grave: grave };
+    });
 
     items.forEach(item => {
       const row = document.createElement('tr');
-      const label = item.variable.charAt(0).toUpperCase() + item.variable.slice(1);
+      const label = t(THRESHOLD_LABEL_KEYS[item.variable]);
+      const directionHint = THRESHOLD_LOWER_IS_WORSE.has(item.variable)
+        ? `<div class="threshold-direction">${t('dashboard.threshold_lower_hint')}</div>` : '';
 
       const cfg = getThresholdSliderConfig(item.variable);
 
-      const medioVal = item.valor_medio !== '' && item.valor_medio != null ? item.valor_medio : cfg.min;
-      const altoVal = item.valor_alto !== '' && item.valor_alto != null ? item.valor_alto : cfg.min;
-      const graveVal = item.valor_grave !== '' && item.valor_grave != null ? item.valor_grave : cfg.min;
+      const medioVal = item.valor_medio;
+      const altoVal = item.valor_alto;
+      const graveVal = item.valor_grave;
 
       row.innerHTML = `
-            <td>${label}</td>
+            <td>${label}${directionHint}</td>
             <td>
               <div class="d-flex flex-column">
                 <input
@@ -905,6 +1315,7 @@ async function saveThresholds() {
 
     if (res.ok) {
       showDashboardAlert(t('dashboard.thresholds_saved'), 'success');
+      loadCardThresholds();
       const modal = bootstrap.Modal.getInstance(document.getElementById('thresholdsModal'));
       modal.hide();
     } else {

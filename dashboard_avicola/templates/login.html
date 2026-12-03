@@ -4,72 +4,109 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login - Sistema de Monitoreo Avícola</title>
+  <title>Iniciar sesión · AviSmartFarm</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <script>
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('theme_pref') || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/inter.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
   <style>
+    /* Fondo de marca sólido (helecho); la tarjeta lleva el contenido. */
     body {
-      background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%);
+      background: var(--c-sidebar);
       min-height: 100vh;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 18px;
       padding: 24px 0;
-      font-family: 'Segoe UI', sans-serif;
+    }
+
+    .login-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+      text-align: center;
+      padding: 0 16px;
+    }
+    .login-brand-word { height: 34px; max-width: 86vw; }
+    .login-brand-sub {
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
     }
 
     .card-custom {
-      background: rgba(255, 255, 255, 0.95);
-      border-radius: 15px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      background: var(--c-surface);
+      color: var(--c-ink);
+      border-radius: 14px;
+      box-shadow: var(--shadow-pop);
       overflow: hidden;
-      width: 450px;
-      max-width: 90%;
-      transition: transform 0.3s ease;
-    }
-
-    .card-custom:hover {
-      transform: translateY(-5px);
+      width: 420px;
+      max-width: 92%;
     }
 
     .card-header-custom {
-      background: #2e7d32;
-      color: white;
-      padding: 20px;
-      text-align: center;
+      padding: 22px 24px 4px;
     }
+    .card-header-custom h4 {
+      font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 1.6rem;
+      color: var(--c-ink);
+    }
+    .card-header-custom small { color: var(--c-ink-2); }
 
-    .form-control:focus {
-      border-color: #2e7d32;
-      box-shadow: 0 0 0 0.25rem rgba(46, 125, 50, 0.25);
+    .lang-toggle-btn {
+      border: 1px solid var(--c-line-strong);
+      color: var(--c-ink-2);
+      background: transparent;
     }
+    .lang-toggle-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
 
     .btn-primary-custom {
-      background-color: #2e7d32;
-      border-color: #2e7d32;
-      color: white;
+      background-color: var(--c-accent);
+      border-color: var(--c-accent);
+      color: var(--c-accent-ink);
       width: 100%;
-      padding: 12px;
-      font-weight: 500;
-      transition: all 0.3s ease;
+      padding: 11px;
+      font-weight: 600;
     }
-
-    .btn-primary-custom:hover {
-      background-color: #1b5e20;
-      border-color: #1b5e20;
-      transform: translateY(-2px);
+    .btn-primary-custom:hover,
+    .btn-primary-custom:focus-visible {
+      background-color: var(--c-accent-hover);
+      border-color: var(--c-accent-hover);
+      color: var(--c-accent-ink);
     }
 
     .mfa-qr {
       width: 200px;
       max-width: 100%;
       aspect-ratio: 1;
+      background: #fff;   /* el QR necesita fondo claro para leerse */
+      padding: 8px;
+      border-radius: 8px;
     }
 
     .mfa-manual-key {
       overflow-wrap: anywhere;
-      letter-spacing: 0;
+      letter-spacing: 0.06em;
+      color: var(--c-ink);
+      background: var(--c-surface-2);
+      border-color: var(--c-line) !important;
+      font-size: 0.9rem;
     }
 
     .mfa-code-input {
@@ -81,14 +118,18 @@
 </head>
 
 <body>
+  <div class="login-brand">
+    <h1 class="visually-hidden">AviSmartFarm</h1>
+    <span class="brand-logo brand-logo--word login-brand-word" aria-hidden="true"></span>
+    <span class="login-brand-sub" data-i18n="app.title">Sistema de Monitoreo de Granjas Avícolas</span>
+  </div>
   <div class="card-custom">
     <div class="card-header-custom">
       <div class="d-flex justify-content-end mb-1">
-        <button class="btn btn-sm btn-outline-light lang-toggle-btn" onclick="toggleLanguage()"
+        <button class="btn btn-sm lang-toggle-btn" onclick="toggleLanguage()"
                 style="min-width:36px; font-weight:600;">EN</button>
       </div>
       <h4 class="mb-0">
-        <i class="bi bi-shield-lock me-2"></i>
         {% if mfa_step and mfa_setup_required %}
           <span data-i18n="login.mfa_setup_title">Configurar autenticación</span>
         {% elif mfa_step %}
@@ -97,9 +138,16 @@
           <span data-i18n="login.title">Iniciar Sesión</span>
         {% endif %}
       </h4>
-      <small class="opacity-75" data-i18n="login.subtitle">Sistema de Monitoreo Avícola</small>
     </div>
     <div class="card-body p-4">
+      {% if password_changed %}
+        <div class="alert alert-success" role="alert">
+          <i class="bi bi-shield-check me-1"></i>
+          <span data-i18n="login.password_changed">
+            Contraseña actualizada. Inicia sesión con la nueva.
+          </span>
+        </div>
+      {% endif %}
       {% if session_expired %}
         <div class="alert alert-warning" role="alert">
           <i class="bi bi-clock-history me-1"></i>
@@ -144,7 +192,7 @@
             <label class="form-label" data-i18n="login.mfa_manual_key">
               Clave de configuración manual
             </label>
-            <code class="mfa-manual-key d-block border rounded p-2 bg-light">
+            <code class="mfa-manual-key d-block border rounded p-2">
               {{ mfa_manual_entry_key }}
             </code>
           </div>

@@ -2,8 +2,10 @@ from flask import (
     Flask,
     abort,
     flash,
+    has_request_context,
     jsonify,
     redirect,
+    Response,
     render_template,
     request,
     session,
@@ -18,6 +20,7 @@ import base64
 from functools import wraps
 from io import BytesIO
 import os
+import time
 import requests
 import json
 import qrcode
@@ -131,6 +134,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": True,
         "assign_modules": True,
         "view_security_events": True,
+        "manage_users": True,
     },
     "operador": {
         "update_thresholds": True,
@@ -139,6 +143,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": False,
         "assign_modules": True,
         "view_security_events": True,
+        "manage_users": False,
     },
     "visor": {
         "update_thresholds": False,
@@ -147,6 +152,7 @@ ROLE_PERMISSIONS = {
         "manage_infrastructure": False,
         "assign_modules": False,
         "view_security_events": False,
+        "manage_users": False,
     },
 }
 
@@ -234,6 +240,15 @@ class User(UserMixin, db.Model):
     )
     initials = db.Column(db.String(10))
     profile_image_url = db.Column(db.String(500))
+    # Datos de "Mi cuenta" (migración 009). La foto en sí no se mapea aquí:
+    # la sirve la API en /api/user/<id>/avatar.
+    email = db.Column(db.String(254))
+    phone = db.Column(db.String(32))
+    password_changed_at = db.Column(db.DateTime)
+    last_login_at = db.Column(db.DateTime)
+    # Sustituye la propiedad is_active de UserMixin: Flask-Login no inicia
+    # sesión con cuentas desactivadas (migración 010).
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -278,6 +293,18 @@ def serialize_dashboard_user(user):
         'role': role,
         'initials': user.initials,
         'profile_image_url': user.profile_image_url,
+        'email': user.email,
+        'phone': user.phone,
+        'password_changed_at': (
+            user.password_changed_at.isoformat(timespec="seconds") + "Z"  # guardada en UTC
+            if user.password_changed_at
+            else None
+        ),
+        'last_login_at': (
+            user.last_login_at.isoformat(timespec="seconds") + "Z"
+            if user.last_login_at
+            else None
+        ),
         'mfa_required': role == 'admin',
         'mfa_enabled': bool(user.mfa_enabled),
         'mfa_enrolled': user.has_complete_mfa_enrollment(),
@@ -288,6 +315,11 @@ def serialize_dashboard_user(user):
         ),
         'permissions': permissions_for_role(role),
         'session_expires_minutes': dashboard_session_expires_minutes,
+        'session_expires_at': (
+            (session["login_at"] + dashboard_session_expires_minutes * 60) * 1000
+            if has_request_context() and session.get("login_at")
+            else None
+        ),
     }
 
 
@@ -355,6 +387,9 @@ def load_user(user_id):
     if user is None or str(user.session_epoch or 0) != raw_epoch:
         return None
 
+    if user.is_active is False:
+        return None
+
     return user
 
 
@@ -383,6 +418,19 @@ def forbidden_page(_error):
         'error_403.html',
         user_data=user_data,
     ), 403
+
+
+@app.errorhandler(404)
+def not_found_page(_error):
+    if is_dashboard_api_request():
+        return jsonify({'error': 'Recurso no encontrado.'}), 404
+    # Sin sesión no se muestra el menú ni se confirma qué rutas existen.
+    if not current_user.is_authenticated:
+        return redirect(url_for('login'))
+    return render_template(
+        'error_404.html',
+        user_data=serialize_dashboard_user(current_user),
+    ), 404
 
 
 @app.before_request
@@ -597,6 +645,9 @@ def complete_dashboard_login(response_data):
 
     session.clear()
     session.permanent = True
+    # Inicio de la sesión: el límite es absoluto (SESSION_REFRESH_EACH_REQUEST
+    # = False), así el navegador puede avisar antes de que expire.
+    session["login_at"] = int(time.time())
     login_user(user, remember=False, fresh=True)
 
     if user.normalized_role() == "admin":
@@ -707,6 +758,9 @@ def login():
         "login.html",
         session_expired=(
             request.args.get('reason') == 'session-expired'
+        ),
+        password_changed=(
+            request.args.get('reason') == 'password-changed'
         ),
     )
 
@@ -898,6 +952,140 @@ def proxy_user(user_id):
 
         return _proxy_json_response(r)
     except Exception as e:
+        return _dashboard_internal_error()
+
+
+# ----- Reporte (estadísticas calculadas por la API sobre todas las lecturas) -----
+@app.route('/api/report/summary', methods=['GET'])
+@login_required
+def proxy_report_summary():
+    try:
+        r = requests.get(
+            f'{_api_url()}/api/report/summary',
+            params=request.args.to_dict(),
+            headers=_dashboard_proxy_headers(),
+            timeout=15,
+        )
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/report')
+@login_required
+def report_page():
+    return render_template(
+        'report.html',
+        active='report',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
+# ----- Usuarios (solo admin; la API vuelve a comprobar el rol y audita) -----
+def _proxy_admin(method, path, with_body=False):
+    try:
+        r = requests.request(
+            method,
+            f'{_api_url()}{path}',
+            json=request.get_json(silent=True) if with_body else None,
+            headers=_dashboard_proxy_headers(),
+            timeout=10,
+        )
+        response = _proxy_json_response(r)
+        # Las contraseñas temporales nunca deben quedar en una caché.
+        resp = app.make_response(response)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/users', methods=['GET', 'POST'])
+@dashboard_roles_required('admin')
+def proxy_users():
+    return _proxy_admin(request.method, '/api/users', with_body=request.method == 'POST')
+
+
+@app.route('/api/user/<int:user_id>/status', methods=['PUT'])
+@dashboard_roles_required('admin')
+def proxy_user_status(user_id):
+    return _proxy_admin('PUT', f'/api/user/{user_id}/status', with_body=True)
+
+
+@app.route('/api/user/<int:user_id>/reset-password', methods=['POST'])
+@dashboard_roles_required('admin')
+def proxy_user_reset_password(user_id):
+    return _proxy_admin('POST', f'/api/user/{user_id}/reset-password')
+
+
+@app.route('/api/user/<int:user_id>/reset-mfa', methods=['POST'])
+@dashboard_roles_required('admin')
+def proxy_user_reset_mfa(user_id):
+    return _proxy_admin('POST', f'/api/user/{user_id}/reset-mfa')
+
+
+# ----- Mi cuenta: foto, contraseña y actividad (la API valida y audita) -----
+@app.route('/api/user/<int:user_id>/avatar', methods=['GET', 'PUT', 'DELETE'])
+@login_required
+def proxy_user_avatar(user_id):
+    try:
+        url = f'{_api_url()}/api/user/{user_id}/avatar'
+        if request.method == 'GET':
+            r = requests.get(url, headers=_dashboard_proxy_headers(), timeout=5)
+            if r.status_code != 200 or not r.headers.get('Content-Type', '').startswith('image/'):
+                return _proxy_json_response(r)
+            response = Response(r.content, mimetype=r.headers['Content-Type'])
+            response.headers['Cache-Control'] = 'private, max-age=86400'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+        if request.method == 'DELETE':
+            r = requests.delete(url, headers=_dashboard_proxy_headers(), timeout=5)
+            return _proxy_json_response(r)
+        upload = request.files.get('avatar')
+        if upload is None:
+            return jsonify({'error': 'Falta el archivo "avatar".'}), 400
+        r = requests.put(
+            url,
+            files={'avatar': (upload.filename or 'avatar', upload.stream, upload.mimetype)},
+            headers=_dashboard_proxy_headers(),
+            timeout=15,
+        )
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/user/<int:user_id>/password', methods=['PUT'])
+@login_required
+def proxy_user_password(user_id):
+    try:
+        r = requests.put(
+            f'{_api_url()}/api/user/{user_id}/password',
+            json=request.get_json(silent=True),
+            headers=_dashboard_proxy_headers(),
+            timeout=10,
+        )
+        if r.status_code == 200:
+            # La API ya revocó todas las sesiones (session_epoch); se cierra
+            # también esta cookie para entrar con la contraseña nueva.
+            logout_user()
+            session.clear()
+        return _proxy_json_response(r)
+    except Exception:
+        return _dashboard_internal_error()
+
+
+@app.route('/api/user/<int:user_id>/activity', methods=['GET'])
+@login_required
+def proxy_user_activity(user_id):
+    try:
+        r = requests.get(
+            f'{_api_url()}/api/user/{user_id}/activity',
+            headers=_dashboard_proxy_headers(),
+            timeout=5,
+        )
+        return _proxy_json_response(r)
+    except Exception:
         return _dashboard_internal_error()
 
 
@@ -1217,6 +1405,26 @@ def security_events():
     return render_template(
         'security_events.html',
         active='security_events',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
+@app.route('/users')
+@dashboard_roles_required('admin')
+def users_page():
+    return render_template(
+        'users.html',
+        active='users',
+        user_data=serialize_dashboard_user(current_user),
+    )
+
+
+@app.route('/account')
+@login_required
+def account():
+    return render_template(
+        'account.html',
+        active='account',
         user_data=serialize_dashboard_user(current_user),
     )
 

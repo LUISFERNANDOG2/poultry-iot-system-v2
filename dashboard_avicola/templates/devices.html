@@ -16,7 +16,7 @@
   <div class="card-header bg-white d-flex justify-content-between align-items-center">
     <h6 class="mb-0"><i class="bi bi-geo-alt me-2 text-success"></i><span data-i18n="devices.granjas_title">Granjas</span></h6>
     {% if user_data.permissions.manage_infrastructure %}
-    <button class="btn btn-sm btn-success" onclick="openGranjaModal()">
+    <button class="btn btn-sm btn-primary" onclick="openGranjaModal()">
       <i class="bi bi-plus-lg me-1"></i><span data-i18n="devices.btn_new_granja">Nueva Granja</span>
     </button>
     {% endif %}
@@ -90,6 +90,8 @@
           <tr>
             <th><span data-i18n="devices.th_code">Código</span></th>
             <th><span data-i18n="devices.th_status">Estado</span></th>
+            <th><span data-i18n="devices.th_signal">Señal Wi-Fi</span></th>
+            <th><span data-i18n="devices.th_uptime">Encendido</span></th>
             <th><span data-i18n="devices.th_assigned_nave">Nave asignada</span></th>
             <th><span data-i18n="devices.th_granja">Granja</span></th>
             {% if user_data.permissions.assign_modules %}
@@ -146,10 +148,19 @@ document.addEventListener('DOMContentLoaded', () => {
     entityModal = new bootstrap.Modal(entityModalElement);
   }
   loadAll();
+  // Estado en vivo de los módulos; no se repinta mientras se usa un selector.
+  setInterval(() => {
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('#modulosTableBody')) return;
+    loadModulos();
+  }, 30000);
 });
 
 async function loadAll() {
-  await Promise.all([loadGranjas(), loadNaves(), loadModulos()]);
+  // Los módulos se pintan con la lista de naves (selector "Asignar nave"):
+  // cargarlos en paralelo mostraba "Sin asignar" si llegaban antes que las naves.
+  await Promise.all([loadGranjas(), loadNaves()]);
+  await loadModulos();
 }
 
 // ============================================================
@@ -325,33 +336,72 @@ async function loadModulos() {
     renderModulos();
   } catch (e) {
     document.getElementById('modulosTableBody').innerHTML =
-      `<tr><td colspan="${CAN_ASSIGN_MODULES ? 5 : 4}" class="text-danger text-center py-3">${esc(e.message || t('devices.error_modulos'))}</td></tr>`;
+      `<tr><td colspan="${CAN_ASSIGN_MODULES ? 7 : 6}" class="text-danger text-center py-3">${esc(e.message || t('devices.error_modulos'))}</td></tr>`;
   }
 }
 
-function moduleStatusBadge(ultima_lectura) {
-  if (!ultima_lectura) return `<span class="badge bg-secondary">${t('devices.status_never')}</span>`;
-  const diff = (Date.now() - new Date(ultima_lectura).getTime()) / 1000;
-  if (diff < 30)  return `<span class="badge bg-success d-flex align-items-center gap-1" style="width:fit-content;"><span class="rounded-circle bg-white" style="width:7px;height:7px;"></span>${t('devices.status_active')}</span>`;
-  if (diff < 120) return `<span class="badge bg-warning text-dark">${t('devices.status_recent')}</span>`;
-  const mins = Math.floor(diff / 60);
-  const hrs  = Math.floor(mins / 60);
-  const label = hrs >= 1
-    ? `${hrs}h ${t('devices.status_ago')}`
-    : `${mins}m ${t('devices.status_ago')}`;
-  return `<span class="badge bg-danger">${label}</span>`;
+// Estado del módulo: el aviso LWT del broker (desconectado) manda; si no,
+// la actividad más reciente (lectura o heartbeat; el nodo publica cada
+// 10 s y late cada 30 s). Solo "En línea" lleva color; la fecha exacta va en
+// el title.
+function moduleLastActivity(m) {
+  const times = [m.ultima_lectura, m.salud && m.salud.ultimo_latido]
+    .filter(Boolean).map(v => new Date(v).getTime()).filter(Number.isFinite);
+  return times.length ? new Date(Math.max(...times)) : null;
+}
+
+function moduleIsOnline(m) {
+  const last = moduleLastActivity(m);
+  if (m.salud && m.salud.estado === 'offline') return false;
+  return !!last && (Date.now() - last.getTime()) < 90000;
+}
+
+function moduleStatusBadge(m) {
+  const pill = (cls, text, title) =>
+    `<span class="status-pill ${cls}"${title ? ` title="${esc(title)}"` : ''}><span class="status-pill-dot"></span>${esc(text)}</span>`;
+  const last = moduleLastActivity(m);
+  if (!last) return pill('', t('devices.status_never'));
+  const exact = formatDateTime(last);
+  if (m.salud && m.salud.estado === 'offline') {
+    // Se cuenta desde la última señal real: el aviso "offline" retenido se
+    // vuelve a entregar cada vez que el suscriptor se reconecta.
+    return pill('', `${t('devices.status_disconnected')} · ${formatRelative(last)}`, exact);
+  }
+  const diff = (Date.now() - last.getTime()) / 1000;
+  if (diff < 90) return pill('is-online', t('devices.status_active'), exact);
+  if (diff < 600) return pill('is-late', `${t('devices.status_recent')} · ${formatRelative(last)}`, exact);
+  return pill('', `${t('devices.status_offline')} · ${formatRelative(last)}`, exact);
+}
+
+// Señal Wi-Fi del último heartbeat, en 4 niveles (umbrales usuales de RSSI).
+function moduleSignal(m) {
+  const rssi = m.salud && m.salud.rssi_dbm;
+  if (rssi === null || rssi === undefined || !moduleIsOnline(m)) return '<span class="text-muted">—</span>';
+  const level = rssi >= -60 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
+  const label = t(`devices.signal_${level}`);
+  return `<span class="signal signal-${level}" title="${rssi} dBm"><i class="bi bi-reception-${level}" aria-hidden="true"></i>${esc(label)}<span class="signal-dbm">${rssi} dBm</span></span>`;
+}
+
+function moduleUptime(m) {
+  const up = m.salud && m.salud.uptime_s;
+  if (up === null || up === undefined || !moduleIsOnline(m)) return '<span class="text-muted">—</span>';
+  const d = Math.floor(up / 86400), h = Math.floor((up % 86400) / 3600), min = Math.floor((up % 3600) / 60);
+  const text = d ? `${d} d ${h} h` : h ? `${h} h ${min} min` : `${min} min`;
+  return `<span class="tabular">${esc(text)}</span>`;
 }
 
 function renderModulos() {
   const tbody = document.getElementById('modulosTableBody');
   if (!modulos.length) {
-    tbody.innerHTML = `<tr><td colspan="${CAN_ASSIGN_MODULES ? 5 : 4}" class="text-center text-muted py-3">${t('devices.empty_modulos')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${CAN_ASSIGN_MODULES ? 7 : 6}" class="text-center text-muted py-3">${t('devices.empty_modulos')}</td></tr>`;
     return;
   }
   tbody.innerHTML = modulos.map(m => `
     <tr>
-      <td><strong>${esc(m.codigo)}</strong></td>
-      <td>${moduleStatusBadge(m.ultima_lectura)}</td>
+      <td><strong>${esc(m.codigo)}</strong>${m.nombre ? `<div class="small text-muted">${esc(m.nombre)}</div>` : ''}</td>
+      <td>${moduleStatusBadge(m)}</td>
+      <td>${moduleSignal(m)}</td>
+      <td>${moduleUptime(m)}</td>
       <td>${esc(m.nave ? m.nave.nombre : '—')}</td>
       <td>${esc(m.granja ? m.granja.nombre : '—')}</td>
       ${CAN_ASSIGN_MODULES ? `

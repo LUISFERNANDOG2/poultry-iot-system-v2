@@ -8,7 +8,7 @@
     <h3 class="mb-1"><i class="bi bi-exclamation-triangle me-2"></i><span data-i18n="alerts.title">Alertas</span></h3>
     <p class="text-muted mb-0 d-none d-md-block" data-i18n="alerts.subtitle">Alertas generadas cuando los valores superan los umbrales configurados</p>
   </div>
-  <div class="d-flex flex-column flex-sm-row gap-2 w-100 w-md-auto">
+  <div class="page-actions">
     {% if user_data.permissions.manage_alerts %}
     <button class="btn btn-primary btn-sm" onclick="markAllAsRead()">
       <i class="bi bi-check-lg me-1"></i><span data-i18n="alerts.btn_mark_all">Marcar todas como vistas</span>
@@ -28,58 +28,50 @@
 <!-- Resumen de alertas -->
 <div class="row mb-4">
   <div class="col-md-3 mb-3">
-    <div class="card p-3 border-start border-danger border-4">
+    <div class="card p-3 kpi-card kpi-crit h-100">
       <div class="d-flex justify-content-between align-items-center">
         <div>
           <small class="text-muted d-block mb-1" data-i18n="alerts.card_critical">Alertas críticas</small>
-          <h4 class="mb-0 text-danger" id="criticalCount">0</h4>
-          <small class="text-danger" data-i18n="alerts.card_critical_desc">Requieren atención inmediata</small>
+          <div class="kpi-value" id="criticalCount">0</div>
+          <small class="kpi-desc" data-i18n="alerts.card_critical_desc">Requieren atención inmediata</small>
         </div>
-        <div class="bg-danger bg-opacity-10 rounded-circle p-3">
-          <i class="bi bi-exclamation-circle-fill text-danger" style="font-size: 1.5rem;"></i>
-        </div>
+        <div class="kpi-icon" aria-hidden="true"><i class="bi bi-exclamation-octagon"></i></div>
       </div>
     </div>
   </div>
   <div class="col-md-3 mb-3">
-    <div class="card p-3 border-start border-warning border-4">
+    <div class="card p-3 kpi-card kpi-serious h-100">
       <div class="d-flex justify-content-between align-items-center">
         <div>
           <small class="text-muted d-block mb-1" data-i18n="alerts.card_warning">Alertas altas</small>
-          <h4 class="mb-0 text-warning" id="warningCount">0</h4>
-          <small class="text-warning" data-i18n="alerts.card_warning_desc">Requieren atención</small>
+          <div class="kpi-value" id="warningCount">0</div>
+          <small class="kpi-desc" data-i18n="alerts.card_warning_desc">Requieren atención</small>
         </div>
-        <div class="bg-warning bg-opacity-10 rounded-circle p-3">
-          <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size: 1.5rem;"></i>
-        </div>
+        <div class="kpi-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle"></i></div>
       </div>
     </div>
   </div>
   <div class="col-md-3 mb-3">
-    <div class="card p-3 border-start border-success border-4">
+    <div class="card p-3 kpi-card kpi-good h-100">
       <div class="d-flex justify-content-between align-items-center">
         <div>
           <small class="text-muted d-block mb-1" data-i18n="alerts.card_resolved">Resueltas</small>
-          <h4 class="mb-0 text-success" id="resolvedCount">0</h4>
-          <small class="text-success" data-i18n="alerts.card_resolved_desc">Últimas 24 horas</small>
+          <div class="kpi-value" id="resolvedCount">0</div>
+          <small class="kpi-desc" data-i18n="alerts.card_resolved_desc">Últimas 24 horas</small>
         </div>
-        <div class="bg-success bg-opacity-10 rounded-circle p-3">
-          <i class="bi bi-check-circle-fill text-success" style="font-size: 1.5rem;"></i>
-        </div>
+        <div class="kpi-icon" aria-hidden="true"><i class="bi bi-check-circle"></i></div>
       </div>
     </div>
   </div>
   <div class="col-md-3 mb-3">
-    <div class="card p-3 border-start border-primary border-4">
+    <div class="card p-3 kpi-card kpi-total h-100">
       <div class="d-flex justify-content-between align-items-center">
         <div>
           <small class="text-muted d-block mb-1" data-i18n="alerts.card_total">Total de alertas</small>
-          <h4 class="mb-0 text-primary" id="totalCount">0</h4>
-          <small class="text-primary" data-i18n="alerts.card_total_desc">Histórico</small>
+          <div class="kpi-value" id="totalCount">0</div>
+          <small class="kpi-desc" data-i18n="alerts.card_total_desc">Histórico</small>
         </div>
-        <div class="bg-primary bg-opacity-10 rounded-circle p-3">
-          <i class="bi bi-bar-chart-fill text-primary" style="font-size: 1.5rem;"></i>
-        </div>
+        <div class="kpi-icon" aria-hidden="true"><i class="bi bi-bar-chart"></i></div>
       </div>
     </div>
   </div>
@@ -198,6 +190,7 @@
   }
 
   async function loadStats() {
+    if (window.refreshBell) window.refreshBell();   // la campana usa el mismo conteo
     try {
       const response = await fetch(`${API_BASE}/api/alerts/stats`);
       if (!response.ok) {
@@ -292,10 +285,7 @@
   }
 
   function formatTimestamp(date) {
-    return date.toLocaleString(window.currentLang === 'en' ? 'en-US' : 'es-MX', {
-      year:'numeric', month:'2-digit', day:'2-digit',
-      hour:'2-digit', minute:'2-digit', second:'2-digit'
-    });
+    return formatDateTime(date);
   }
 
   function formatTimeAgo(timestamp) {
@@ -322,14 +312,20 @@
   function renderAlerts(alertsToRender) {
     const container = document.getElementById('alertsList');
     if (!alertsToRender.length) {
-      container.innerHTML = `<div class="text-center p-5 text-muted">${t('alerts.empty')}</div>`;
+      const filtered = ['priorityFilter', 'statusFilter', 'moduleFilter']
+        .some(id => document.getElementById(id).value !== 'all')
+        || document.getElementById('searchInput').value.trim() !== '';
+      container.innerHTML = filtered
+        ? emptyStateHtml('bi-funnel', t('alerts.empty_filtered_title'), t('alerts.empty_filtered_detail'))
+        : emptyStateHtml('bi-check2-circle', t('alerts.empty_title'), t('alerts.empty_detail'));
       return;
     }
-    const colors = { critical: 'border-danger', warning: 'border-warning' };
-    const bgs    = { critical: 'bg-danger bg-opacity-10', warning: 'bg-warning bg-opacity-10' };
+    // 'warning' en la API es el umbral alto = peligro en el tablero.
+    const colors = { critical: 'alert-crit', warning: 'alert-serious' };
+    const bgs    = { critical: '', warning: '' };
 
     container.innerHTML = alertsToRender.map(alert => `
-      <div class="alert-item border-start ${colors[alert.prioridad]} border-4 p-3 mb-2 ${bgs[alert.prioridad]}"
+      <div class="alert-item ${colors[alert.prioridad] || ''} p-3 mb-2"
            data-id="${alert.id}">
         <div class="d-flex justify-content-between align-items-start">
           <div class="flex-grow-1">
@@ -431,8 +427,41 @@
 </script>
 
 <style>
-  .alert-item { transition: all 0.2s; cursor: pointer; }
-  .alert-item:hover { transform: translateX(5px); box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .alert-item {
+    cursor: pointer;
+    border: 1px solid var(--c-line);
+    border-left: 4px solid var(--c-line-strong);
+    border-radius: 8px;
+    background: var(--c-surface);
+  }
+  .alert-item:hover { background: var(--c-surface-2); }
+  .alert-item.alert-crit    { border-left-color: var(--s-crit);    background: var(--s-crit-bg); }
+  .alert-item.alert-serious { border-left-color: var(--s-serious); background: var(--s-serious-bg); }
+
+  /* Resumen: borde neutro, color solo en el borde izquierdo */
+  .kpi-card { border: 1px solid var(--c-line); border-left: 4px solid var(--c-line-strong); }
+  .kpi-card > .d-flex { gap: 12px; }
+  .kpi-crit    { border-left-color: var(--s-crit); }
+  .kpi-serious { border-left-color: var(--s-serious); }
+  .kpi-good    { border-left-color: var(--s-good); }
+  .kpi-value {
+    font-family: 'Barlow Semi Condensed', 'Inter', sans-serif;
+    font-size: 2.1rem;
+    font-weight: 600;
+    line-height: 1.05;
+    color: var(--c-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-desc { color: var(--c-ink-2); }
+  .kpi-icon {
+    width: 42px; height: 42px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.2rem; flex-shrink: 0;
+    background: var(--c-surface-2); color: var(--c-ink-2);
+  }
+  .kpi-crit .kpi-icon    { color: var(--s-crit-ink); }
+  .kpi-serious .kpi-icon { color: var(--s-serious-ink); }
+  .kpi-good .kpi-icon    { color: var(--s-good-ink); }
 </style>
 
 {% endblock %}

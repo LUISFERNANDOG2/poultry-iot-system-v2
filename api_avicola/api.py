@@ -1,6 +1,6 @@
 from werkzeug.exceptions import HTTPException
 import click
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +9,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 from functools import wraps
 import hashlib
+from io import BytesIO
 import math
 import os
 import re
@@ -135,12 +136,37 @@ def parse_client_datetime(value):
 
 
 app = Flask(__name__)
-# Variables con umbral configurable. Las alertas se disparan cuando el valor
-# SUBE de medio < alto < grave; O2 y velocidad del aire no se incluyen porque
-# su riesgo es que BAJEN, y esa lógica todavía no existe.
+# Variables con umbral configurable. La velocidad del aire todavía no tiene
+# umbral (ver "Design decisions" en CLAUDE.md).
 ALLOWED_UMBRAL_VARIABLES = {
-    'temperatura', 'humedad', 'co', 'co2', 'amoniaco',
+    'temperatura', 'humedad', 'co', 'co2', 'amoniaco', 'oxigeno',
 }
+# Variables cuyo riesgo está en el valor BAJO (deficiencia de O2 por debajo
+# de 19.5 % vol.). Sus umbrales van en orden descendente (medio > alto > grave)
+# y alertan cuando la lectura cae a o por debajo de ellos; el resto alerta al
+# subir (medio < alto < grave).
+UMBRAL_LOWER_IS_WORSE = {'oxigeno'}
+
+DEFAULT_UMBRALES = [
+    {'variable': 'temperatura', 'valor_medio': 25.0, 'valor_alto': 30.0, 'valor_grave': 35.0},
+    {'variable': 'humedad', 'valor_medio': 60.0, 'valor_alto': 75.0, 'valor_grave': 85.0},
+    {'variable': 'amoniaco', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 25.0},
+    {'variable': 'co2', 'valor_medio': 2500.0, 'valor_alto': 3000.0, 'valor_grave': 4000.0},
+    {'variable': 'co', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 30.0},
+    {'variable': 'oxigeno', 'valor_medio': 19.5, 'valor_alto': 19.0, 'valor_grave': 18.0},
+]
+
+
+def umbral_direction(variable):
+    """'baja' si el riesgo está en el valor bajo, 'sube' en otro caso."""
+    return 'baja' if variable in UMBRAL_LOWER_IS_WORSE else 'sube'
+
+
+def umbral_reached(variable, valor, limite):
+    """True si `valor` alcanzó el límite en la dirección de riesgo de la variable."""
+    if variable in UMBRAL_LOWER_IS_WORSE:
+        return valor <= limite
+    return valor >= limite
 ALLOWED_ALERT_STATES = {'active', 'acknowledged', 'resolved'}
 
 
@@ -348,6 +374,10 @@ def health_check():
 
 PASSWORD_HASH_METHOD = "scrypt"
 MIN_PASSWORD_LENGTH = 12
+# Validación de forma, no de existencia: basta para detectar errores de
+# captura sin rechazar direcciones válidas poco comunes.
+EMAIL_PATTERN = re.compile(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}")
+PHONE_PATTERN = re.compile(r"[0-9+()\-\s]{7,32}")
 PASSWORD_HASH_SALT_LENGTH = 16
 CURRENT_PASSWORD_HASH_PREFIX = "scrypt:"
 SUPPORTED_PASSWORD_HASH_PREFIXES = ("scrypt:", "pbkdf2:")
@@ -451,6 +481,17 @@ class User(db.Model):
     )
     initials = db.Column(db.String(10))
     profile_image_url = db.Column(db.String(500))
+    email = db.Column(db.String(254))
+    phone = db.Column(db.String(32))
+    # Foto ya procesada (ver process_avatar_image); diferida para no cargar
+    # los bytes en cada consulta de usuario.
+    avatar = db.deferred(db.Column(db.LargeBinary))
+    avatar_mime = db.Column(db.String(32))
+    avatar_updated_at = db.Column(db.DateTime)
+    password_changed_at = db.Column(db.DateTime)
+    last_login_at = db.Column(db.DateTime)
+    # Una cuenta desactivada no inicia sesión ni usa tokens ya emitidos.
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     mfa_enabled = db.Column(
         db.Boolean,
         nullable=False,
@@ -531,7 +572,14 @@ def serialize_user(user):
         "role": normalize_role(user.role),
         "initials": user.initials,
         "profile_image_url": user.profile_image_url,
+        "email": user.email,
+        "phone": user.phone,
         "mfa_enabled": bool(user.mfa_enabled),
+        "mfa_enrolled": user.has_complete_mfa_enrollment(),
+        "mfa_last_verified_at": utc_iso(user.mfa_last_verified_at),
+        "password_changed_at": utc_iso(user.password_changed_at),
+        "last_login_at": utc_iso(user.last_login_at),
+        "is_active": user.is_active is not False,
     }
 
 
@@ -546,6 +594,9 @@ def generate_jwt_token(user, mfa_verified=False):
         "role": normalize_role(user.role),
         "type": ACCESS_TOKEN_TYPE,
         "mfa_verified": bool(mfa_verified),
+        # Época de sesión: cambiar la contraseña la incrementa y revoca los
+        # tokens emitidos antes (igual que las cookies del dashboard).
+        "sep": int(user.session_epoch or 0),
         "iat": now,
         "exp": expires_at,
     }
@@ -605,7 +656,10 @@ def get_dashboard_proxy_user():
     if user_id <= 0:
         return None
 
-    return User.query.get(user_id)
+    user = db.session.get(User, user_id)
+    if user is not None and user.is_active is False:
+        return None
+    return user
 
 
 def request_audit_source_ip():
@@ -646,6 +700,16 @@ def get_current_user_from_token():
         if payload.get("type") != ACCESS_TOKEN_TYPE:
             return None, (jsonify({
                 "error": "Token de acceso inválido."
+            }), 401)
+
+        if user.is_active is False:
+            return None, (jsonify({
+                "error": "Cuenta desactivada."
+            }), 401)
+
+        if int(payload.get("sep", 0)) != int(user.session_epoch or 0):
+            return None, (jsonify({
+                "error": "Sesión revocada. Inicia sesión de nuevo."
             }), 401)
 
         if user_requires_mfa(user):
@@ -1200,6 +1264,22 @@ def build_mfa_challenge_response(
 
 
 def build_authenticated_login_response(user, source_ip, mfa_verified=False):
+    # Último acceso visible en "Mi cuenta". El acceso con MFA ya deja su
+    # propio evento (mfa_login_succeeded); el acceso sin MFA se guarda aquí
+    # para que el usuario vea sus accesos recientes.
+    user.last_login_at = datetime.utcnow()
+    db.session.commit()
+    if not mfa_verified:
+        record_security_event(
+            event_type="login_succeeded",
+            severity="info",
+            source="api",
+            source_ip=source_ip,
+            actor_username=user.username,
+            user_id=user.id,
+            role=normalize_role(user.role),
+        )
+
     access_token = generate_jwt_token(
         user,
         mfa_verified=mfa_verified,
@@ -1247,6 +1327,12 @@ class Modulo(db.Model):
     codigo = db.Column(db.String(20), unique=True, nullable=False)
     nombre = db.Column(db.String(100))
     nave_id = db.Column(db.Integer, db.ForeignKey('naves.id'), nullable=True)
+    # Salud (migración 011): último status LWT y último heartbeat recibidos.
+    estado = db.Column(db.String(16))          # 'online' / 'offline'
+    estado_desde = db.Column(db.DateTime)
+    ultimo_latido = db.Column(db.DateTime)
+    uptime_s = db.Column(db.Integer)
+    rssi_dbm = db.Column(db.Integer)
 
 # Create tables and indexes if they don't exist
 with app.app_context():
@@ -1336,16 +1422,17 @@ def check_and_create_alerts():
             # Determine priority and create alert
             nombre_legible = nombres_variable.get(variable, variable.title())
 
-            if valor >= umbral.valor_grave:
+            verbo = 'bajó del' if variable in UMBRAL_LOWER_IS_WORSE else 'superó el'
+            if umbral_reached(variable, valor, umbral.valor_grave):
                 prioridad = 'critical'
                 mensaje = (
-                    f"{nombre_legible} en {modulo} superó el umbral CRÍTICO: "
+                    f"{nombre_legible} en {modulo} {verbo} umbral CRÍTICO: "
                     f"{valor:.2f} {unidad} (umbral {umbral.valor_grave:.2f} {unidad})"
                 )
-            elif valor >= umbral.valor_alto:
+            elif umbral_reached(variable, valor, umbral.valor_alto):
                 prioridad = 'warning'
                 mensaje = (
-                    f"{nombre_legible} en {modulo} superó el umbral ALTO: "
+                    f"{nombre_legible} en {modulo} {verbo} umbral ALTO: "
                     f"{valor:.2f} {unidad} (umbral {umbral.valor_alto:.2f} {unidad})"
                 )
             else:
@@ -1971,6 +2058,20 @@ def login_user():
         if user and user.check_password(password):
             migrate_user_password_hash_if_needed(user, password, source_ip)
 
+            if user.is_active is False:
+                record_security_event(
+                    event_type="login_blocked",
+                    severity="warning",
+                    source="api",
+                    source_ip=source_ip,
+                    actor_username=user.username,
+                    user_id=user.id,
+                    reason="account_disabled",
+                )
+                return jsonify({
+                    "error": "Cuenta desactivada. Contacta a un administrador."
+                }), 403
+
             if user_requires_mfa(user):
                 setup_required = not bool(user.mfa_enabled)
 
@@ -2118,7 +2219,7 @@ def verify_mfa_challenge():
             .with_for_update()
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
-        if not user or not user_requires_mfa(user):
+        if not user or not user_requires_mfa(user) or user.is_active is False:
             return jsonify({"error": "Reto MFA inválido."}), 401
 
         provided_state = str(challenge.get("challenge_state", ""))
@@ -2343,10 +2444,13 @@ def user_detail(user_id):
                 'error': 'Datos de usuario inválidos'
             }), 400
 
+        # profile_image_url ya no se edita a mano: lo fija la subida de foto
+        # (PUT /api/user/<id>/avatar), así nunca apunta a un sitio externo.
         allowed_fields = {
             'full_name',
             'initials',
-            'profile_image_url',
+            'email',
+            'phone',
             'role',
         }
 
@@ -2361,7 +2465,8 @@ def user_detail(user_id):
         for field, max_length in (
             ('full_name', 120),
             ('initials', 10),
-            ('profile_image_url', 500),
+            ('email', 254),
+            ('phone', 32),
         ):
             if field not in data:
                 continue
@@ -2379,6 +2484,15 @@ def user_detail(user_id):
                 return jsonify({
                     'error': f'El campo {field} excede la longitud permitida.'
                 }), 400
+
+            if field == 'email' and value and not EMAIL_PATTERN.fullmatch(value):
+                return jsonify({'error': 'El correo no tiene un formato válido.'}), 400
+
+            if field == 'phone' and value and not PHONE_PATTERN.fullmatch(value):
+                return jsonify({'error': 'El teléfono solo puede tener números, espacios, +, - y paréntesis.'}), 400
+
+            if field in ('email', 'phone') and not value:
+                value = None
 
             if getattr(user, field) != value:
                 setattr(user, field, value)
@@ -2444,6 +2558,473 @@ def user_detail(user_id):
             'error': 'Error interno al actualizar usuario.'
         }), 500
 
+# ---------------------------------------------------------------------------
+# Mi cuenta: foto de perfil, contraseña y actividad reciente
+# ---------------------------------------------------------------------------
+AVATAR_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+AVATAR_MAX_PIXELS = 40_000_000           # evita "bombas" de descompresión
+AVATAR_SIZE_PX = 256
+AVATAR_ALLOWED_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+ACCOUNT_ACTIVITY_EVENTS = (
+    'login_succeeded', 'mfa_login_succeeded', 'mfa_enrollment_completed',
+    'login_failed', 'login_blocked', 'login_lockout_triggered',
+    'mfa_verification_failed', 'mfa_lockout_triggered',
+    'password_changed', 'password_change_failed',
+)
+
+
+class AvatarImageError(ValueError):
+    """La imagen subida no se puede usar como foto de perfil."""
+
+
+def process_avatar_image(raw):
+    """Valida y normaliza una foto: cuadrada, 256 px, JPEG, sin metadatos.
+
+    Se decodifica con Pillow (no se confía en la extensión ni en el
+    Content-Type), se corrige la orientación EXIF, se recorta al centro y se
+    vuelve a codificar desde los píxeles: el archivo guardado no conserva
+    EXIF (GPS, cámara) ni nada que no sea la imagen.
+    """
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(raw)) as probe:
+            if probe.format not in AVATAR_ALLOWED_FORMATS:
+                raise AvatarImageError('Formato no permitido. Usa JPG, PNG o WebP.')
+            width, height = probe.size
+            if width * height > AVATAR_MAX_PIXELS:
+                raise AvatarImageError('La imagen es demasiado grande.')
+            if min(width, height) < 64:
+                raise AvatarImageError('La imagen es demasiado pequeña (mínimo 64 px).')
+            probe.verify()
+
+        with Image.open(BytesIO(raw)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode in ('RGBA', 'LA', 'P'):
+                img = img.convert('RGBA')
+                background = Image.new('RGB', img.size, (255, 255, 255))
+                background.paste(img, mask=img.split()[-1])
+                img = background
+            else:
+                img = img.convert('RGB')
+            img = ImageOps.fit(img, (AVATAR_SIZE_PX, AVATAR_SIZE_PX), method=Image.LANCZOS)
+            out = BytesIO()
+            img.save(out, format='JPEG', quality=88, optimize=True, progressive=True)
+            return out.getvalue()
+    except AvatarImageError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise AvatarImageError('El archivo no es una imagen válida.')
+
+
+def avatar_url_for(user):
+    """URL versionada: cambia con cada foto, así el navegador no usa la vieja."""
+    if not user.avatar_updated_at:
+        return None
+    version = int(user.avatar_updated_at.replace(tzinfo=timezone.utc).timestamp())
+    return f"/api/user/{user.id}/avatar?v={version}"
+
+
+def own_account_or_403(user_id):
+    """El usuario actual, si `user_id` es su propia cuenta; si no, None."""
+    actor = request.current_user
+    return actor if actor.id == user_id else None
+
+
+@app.route('/api/user/<int:user_id>/avatar', methods=['GET'])
+@auth_required()
+def get_user_avatar(user_id):
+    # Cualquier usuario autenticado puede ver fotos (lista de usuarios,
+    # autor de una acción); solo el dueño puede cambiarlas.
+    user = db.session.get(User, user_id)
+    if not user or not user.avatar_updated_at:
+        return jsonify({'error': 'Sin foto de perfil.'}), 404
+    data = db.session.execute(
+        select(User.avatar).where(User.id == user_id)
+    ).scalar_one_or_none()
+    if not data:
+        return jsonify({'error': 'Sin foto de perfil.'}), 404
+    response = Response(data, mimetype=user.avatar_mime or 'image/jpeg')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'"
+    return response
+
+
+@app.route('/api/user/<int:user_id>/avatar', methods=['PUT', 'DELETE'])
+@limiter.limit("20 per hour")
+@auth_required()
+def update_user_avatar(user_id):
+    user = own_account_or_403(user_id)
+    if user is None:
+        return jsonify({'error': 'Solo puedes cambiar tu propia foto.'}), 403
+
+    try:
+        if request.method == 'DELETE':
+            if not user.avatar_updated_at:
+                return jsonify({'msg': 'Sin foto de perfil.', 'profile_image_url': None})
+            user.avatar = None
+            user.avatar_mime = None
+            user.avatar_updated_at = None
+            user.profile_image_url = None
+            db.session.commit()
+            record_privileged_action(
+                action='profile_avatar_removed', resource_type='user',
+                resource_id=user.id, changed_fields=['avatar'],
+            )
+            return jsonify({'msg': 'Foto eliminada.', 'profile_image_url': None})
+
+        if request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES + 4096:
+            return jsonify({'error': 'La imagen pesa más de 5 MB.'}), 413
+        upload = request.files.get('avatar')
+        if upload is None:
+            return jsonify({'error': 'Falta el archivo "avatar".'}), 400
+        raw = upload.stream.read(AVATAR_MAX_UPLOAD_BYTES + 1)
+        if len(raw) > AVATAR_MAX_UPLOAD_BYTES:
+            return jsonify({'error': 'La imagen pesa más de 5 MB.'}), 413
+
+        try:
+            processed = process_avatar_image(raw)
+        except AvatarImageError as exc:
+            return jsonify({'error': str(exc)}), 400
+
+        user.avatar = processed
+        user.avatar_mime = 'image/jpeg'
+        user.avatar_updated_at = datetime.utcnow().replace(microsecond=0)
+        user.profile_image_url = avatar_url_for(user)
+        db.session.commit()
+        record_privileged_action(
+            action='profile_avatar_updated', resource_type='user',
+            resource_id=user.id, changed_fields=['avatar'],
+        )
+        return jsonify({'msg': 'Foto actualizada.', 'profile_image_url': user.profile_image_url})
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=avatar_update_failed user_id=%s', user_id)
+        return jsonify({'error': 'Error interno al guardar la foto.'}), 500
+
+
+@app.route('/api/user/<int:user_id>/password', methods=['PUT'])
+@limiter.limit("5 per 15 minutes")
+@auth_required()
+def change_own_password(user_id):
+    user = own_account_or_403(user_id)
+    if user is None:
+        return jsonify({'error': 'Solo puedes cambiar tu propia contraseña.'}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON inválido o ausente.'}), 400
+    current = data.get('current_password')
+    new = data.get('new_password')
+    if not isinstance(current, str) or not isinstance(new, str) or not current or not new:
+        return jsonify({'error': 'Escribe tu contraseña actual y la nueva.'}), 400
+
+    try:
+        if not user.check_password(current):
+            record_security_event(
+                event_type='password_change_failed', severity='warning', source='api',
+                source_ip=request_audit_source_ip(), actor_username=user.username,
+                user_id=user.id, reason='wrong_current_password',
+            )
+            return jsonify({'error': 'La contraseña actual no es correcta.'}), 400
+        if len(new) < MIN_PASSWORD_LENGTH or new.casefold() == user.username.casefold():
+            return jsonify({
+                'error': f'La contraseña nueva debe tener al menos {MIN_PASSWORD_LENGTH} '
+                         'caracteres y ser distinta del usuario.'
+            }), 400
+        if len(new) > 256:
+            return jsonify({'error': 'La contraseña nueva es demasiado larga.'}), 400
+        if new == current:
+            return jsonify({'error': 'La contraseña nueva debe ser distinta de la actual.'}), 400
+
+        user.set_password(new)
+        user.password_changed_at = datetime.utcnow()
+        # Cierra todas las sesiones abiertas con la contraseña anterior,
+        # incluida la actual: se vuelve a entrar con la nueva.
+        user.session_epoch = (user.session_epoch or 0) + 1
+        db.session.commit()
+        record_security_event(
+            event_type='password_changed', severity='info', source='api',
+            source_ip=request_audit_source_ip(), actor_username=user.username,
+            user_id=user.id,
+        )
+        return jsonify({'msg': 'Contraseña actualizada.', 'reauth_required': True})
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=password_change_failed user_id=%s', user_id)
+        return jsonify({'error': 'Error interno al cambiar la contraseña.'}), 500
+
+
+@app.route('/api/user/<int:user_id>/activity', methods=['GET'])
+@auth_required()
+def own_account_activity(user_id):
+    actor = request.current_user
+    if actor.id != user_id and normalize_role(actor.role) != 'admin':
+        return jsonify({'error': 'Permisos insuficientes.'}), 403
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+    events = (
+        SecurityEvent.query
+        .filter(SecurityEvent.actor_username == user.username)
+        .filter(SecurityEvent.event_type.in_(ACCOUNT_ACTIVITY_EVENTS))
+        .order_by(SecurityEvent.created_at.desc())
+        .limit(15)
+        .all()
+    )
+    return jsonify([{
+        'event_type': e.event_type,
+        'severity': e.severity,
+        'source_ip': e.source_ip,
+        'created_at': utc_iso(e.created_at),
+    } for e in events])
+
+
+# ---------------------------------------------------------------------------
+# Administración de usuarios (solo admin; cada acción queda auditada)
+# ---------------------------------------------------------------------------
+USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{3,80}")
+
+
+def generate_temporary_password():
+    """Contraseña temporal legible (sin 0/O/1/l), 16 caracteres."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(16))
+
+
+def serialize_user_admin(user):
+    data = serialize_user(user)
+    data["mfa_required"] = normalize_role(user.role) == "admin"
+    return data
+
+
+def admin_target_or_error(user_id, allow_self=False):
+    """(usuario, None) o (None, respuesta de error) para acciones de admin."""
+    actor = request.current_user
+    if not allow_self and actor.id == user_id:
+        return None, (jsonify({'error': 'Esta acción no se puede aplicar a tu propia cuenta.'}), 400)
+    user = db.session.get(User, user_id)
+    if not user:
+        return None, (jsonify({'error': 'Usuario no encontrado.'}), 404)
+    return user, None
+
+
+@app.route('/api/users', methods=['GET'])
+@auth_required(roles=["admin"])
+def list_users():
+    users = User.query.order_by(db.func.lower(User.username)).all()
+    return jsonify([serialize_user_admin(u) for u in users])
+
+
+@app.route('/api/users', methods=['POST'])
+@limiter.limit("30 per hour")
+@auth_required(roles=["admin"])
+def create_user_admin():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON inválido o ausente.'}), 400
+    username = str(data.get('username', '')).strip()
+    full_name = str(data.get('full_name', '')).strip()
+    email = str(data.get('email', '') or '').strip()
+    role = canonicalize_role(str(data.get('role') or ''), default=None)
+
+    if not USERNAME_PATTERN.fullmatch(username):
+        return jsonify({'error': 'El usuario debe tener de 3 a 80 caracteres: letras, números, punto, guion o guion bajo.'}), 400
+    if role not in CANONICAL_ROLES:
+        return jsonify({'error': 'Rol inválido.'}), 400
+    if len(full_name) > 120:
+        return jsonify({'error': 'El nombre excede la longitud permitida.'}), 400
+    if email and (len(email) > 254 or not EMAIL_PATTERN.fullmatch(email)):
+        return jsonify({'error': 'El correo no tiene un formato válido.'}), 400
+    if User.query.filter(db.func.lower(User.username) == username.casefold()).first():
+        return jsonify({'error': 'Ese usuario ya existe.'}), 409
+
+    password = generate_temporary_password()
+    try:
+        user = User(
+            username=username,
+            full_name=full_name or username,
+            role=role,
+            email=email or None,
+            initials=(full_name or username)[:2].upper(),
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=user_create_failed')
+        return jsonify({'error': 'Error interno al crear el usuario.'}), 500
+
+    record_privileged_action(
+        action='user_created', resource_type='user', resource_id=user.id,
+        changed_fields=['username', 'role'], target_username=safe_log_value(username, limit=80),
+        target_role=role,
+    )
+    # La contraseña temporal se devuelve una sola vez; no se guarda en claro.
+    return jsonify({'user': serialize_user_admin(user), 'temporary_password': password}), 201
+
+
+@app.route('/api/user/<int:user_id>/status', methods=['PUT'])
+@auth_required(roles=["admin"])
+def set_user_active(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('active'), bool):
+        return jsonify({'error': 'Indica "active": true o false.'}), 400
+    active = data['active']
+    if user.is_active is not False and active:
+        return jsonify({'msg': 'Sin cambios.', 'user': serialize_user_admin(user)})
+    if user.is_active is False and not active:
+        return jsonify({'msg': 'Sin cambios.', 'user': serialize_user_admin(user)})
+    user.is_active = active
+    if not active:
+        user.session_epoch = (user.session_epoch or 0) + 1   # cierra sus sesiones
+    db.session.commit()
+    record_privileged_action(
+        action='user_activated' if active else 'user_deactivated', resource_type='user',
+        resource_id=user.id, changed_fields=['is_active'],
+        target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Cuenta actualizada.', 'user': serialize_user_admin(user)})
+
+
+@app.route('/api/user/<int:user_id>/reset-password', methods=['POST'])
+@limiter.limit("20 per hour")
+@auth_required(roles=["admin"])
+def admin_reset_password(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    password = generate_temporary_password()
+    user.set_password(password)
+    user.password_changed_at = None   # pendiente de que el usuario elija la suya
+    user.session_epoch = (user.session_epoch or 0) + 1
+    db.session.commit()
+    record_privileged_action(
+        action='user_password_reset', resource_type='user', resource_id=user.id,
+        changed_fields=['password'], target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Contraseña restablecida.', 'temporary_password': password})
+
+
+@app.route('/api/user/<int:user_id>/reset-mfa', methods=['POST'])
+@limiter.limit("20 per hour")
+@auth_required(roles=["admin"])
+def admin_reset_mfa(user_id):
+    user, error = admin_target_or_error(user_id)
+    if error:
+        return error
+    user.mfa_enabled = False
+    user.mfa_secret_encrypted = None
+    user.mfa_enrolled_at = None
+    user.mfa_last_verified_at = None
+    user.session_epoch = (user.session_epoch or 0) + 1
+    db.session.commit()
+    record_privileged_action(
+        action='user_mfa_reset', resource_type='user', resource_id=user.id,
+        changed_fields=['mfa'], target_username=safe_log_value(user.username, limit=80),
+    )
+    return jsonify({'msg': 'Verificación en dos pasos restablecida.', 'user': serialize_user_admin(user)})
+
+
+# ---------------------------------------------------------------------------
+# Reporte: estadísticas sobre TODAS las lecturas del periodo (sin muestreo)
+# ---------------------------------------------------------------------------
+REPORT_RANGES = {'24h': timedelta(hours=24), '7d': timedelta(days=7), '30d': timedelta(days=30)}
+REPORT_VARIABLES = (
+    # (clave del reporte, columna, variable de umbral)
+    ('temperatura', 'temperatura', 'temperatura'),
+    ('humedad', 'humedad', 'humedad'),
+    ('amoniaco', 'amoniaco', 'amoniaco'),
+    ('co', 'co', 'co'),
+    ('co2', 'co2', 'co2'),
+    ('oxigeno', 'oxigeno', 'oxigeno'),
+    ('velocidad_aire', 'velocidad_aire', None),
+)
+
+
+@app.route('/api/report/summary', methods=['GET'])
+@limiter.limit(ALERT_QUERY_RATE_LIMIT)
+@auth_required()
+def report_summary():
+    range_param = request.args.get('range', '24h')
+    module = request.args.get('house', 'all')
+    now = datetime.utcnow()
+    if range_param == 'custom':
+        try:
+            start = parse_client_datetime(request.args.get('from', ''))
+            end = parse_client_datetime(request.args.get('to', ''))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Rango personalizado inválido.'}), 400
+        if end <= start or end - start > timedelta(days=366):
+            return jsonify({'error': 'El rango debe ser de hasta un año.'}), 400
+    elif range_param in REPORT_RANGES:
+        start, end = now - REPORT_RANGES[range_param], now
+    else:
+        return jsonify({'error': 'Rango no permitido.'}), 400
+
+    base = Lectura.query.filter(Lectura.hora >= start, Lectura.hora <= end)
+    if module and module != 'all':
+        base = base.filter(Lectura.modulo == module)
+
+    thresholds = {u.variable: u for u in Umbral.query.all()}
+    variables = {}
+    for key, column_name, threshold_var in REPORT_VARIABLES:
+        col = getattr(Lectura, column_name)
+        stats = [db.func.count(col), db.func.min(col), db.func.avg(col), db.func.max(col)]
+        u = thresholds.get(threshold_var) if threshold_var else None
+        if u is not None:
+            lower = threshold_var in UMBRAL_LOWER_IS_WORSE
+            reached = (lambda lim: col <= lim) if lower else (lambda lim: col >= lim)
+            case = lambda cond: db.func.sum(db.case((cond, 1), else_=0))
+            stats += [
+                case(db.and_(col.isnot(None), db.not_(reached(u.valor_medio)))),
+                case(db.and_(reached(u.valor_medio), db.not_(reached(u.valor_alto)))),
+                case(db.and_(reached(u.valor_alto), db.not_(reached(u.valor_grave)))),
+                case(reached(u.valor_grave)),
+            ]
+        row = base.with_entities(*stats).one()
+        n = int(row[0] or 0)
+        entry = {
+            'n': n,
+            'min': float(row[1]) if row[1] is not None else None,
+            'avg': float(row[2]) if row[2] is not None else None,
+            'max': float(row[3]) if row[3] is not None else None,
+            'states': None,
+        }
+        if u is not None and n:
+            entry['states'] = {
+                'ok': int(row[4] or 0), 'warn': int(row[5] or 0),
+                'serious': int(row[6] or 0), 'crit': int(row[7] or 0),
+            }
+            entry['thresholds'] = {
+                'medio': u.valor_medio, 'alto': u.valor_alto, 'grave': u.valor_grave,
+                'direccion': umbral_direction(threshold_var),
+            }
+        variables[key] = entry
+
+    first_last = base.with_entities(db.func.min(Lectura.hora), db.func.max(Lectura.hora), db.func.count()).one()
+    alerts = Alerta.query.filter(Alerta.timestamp >= start, Alerta.timestamp <= end)
+    if module and module != 'all':
+        alerts = alerts.filter(Alerta.modulo == module)
+    alert_counts = dict(
+        alerts.with_entities(Alerta.prioridad, db.func.count()).group_by(Alerta.prioridad).all()
+    )
+    return jsonify({
+        'range': {'start': utc_iso(start), 'end': utc_iso(end)},
+        'module': module or 'all',
+        'readings': int(first_last[2] or 0),
+        'first_reading': utc_iso(first_last[0]),
+        'last_reading': utc_iso(first_last[1]),
+        'variables': variables,
+        'alerts': {'critical': int(alert_counts.get('critical', 0)), 'warning': int(alert_counts.get('warning', 0))},
+    })
+
+
 # Thresholds Endpoints
 @app.route('/api/umbrales', methods=['GET'])
 @auth_required()
@@ -2456,7 +3037,8 @@ def get_umbrales():
                 'variable': u.variable,
                 'valor_medio': u.valor_medio,
                 'valor_alto': u.valor_alto,
-                'valor_grave': u.valor_grave
+                'valor_grave': u.valor_grave,
+                'direccion': umbral_direction(u.variable),
             })
         return jsonify(result)
     except Exception as e:
@@ -2501,7 +3083,19 @@ def update_umbrales():
                     'error': f"Variable de umbral no permitida. Valores permitidos: {', '.join(sorted(ALLOWED_UMBRAL_VARIABLES))}"
                 }), 400
 
-            if not (valor_medio < valor_alto < valor_grave):
+            if not all(map(math.isfinite, (valor_medio, valor_alto, valor_grave))):
+                return jsonify({'error': 'Los umbrales deben ser números finitos.'}), 400
+
+            if variable in UMBRAL_LOWER_IS_WORSE:
+                if not (valor_medio > valor_alto > valor_grave):
+                    return jsonify({
+                        'error': (
+                            f"Umbrales inválidos para '{variable}' (el riesgo es que baje): "
+                            f"debe cumplirse medio ({valor_medio}) > "
+                            f"alto ({valor_alto}) > grave ({valor_grave})"
+                        )
+                    }), 400
+            elif not (valor_medio < valor_alto < valor_grave):
                 return jsonify({
                     'error': (
                         f"Umbrales inválidos para '{variable}': "
@@ -2597,13 +3191,7 @@ def init_umbrales():
                 'action': 'none'
             }), 200
 
-        default_umbrales = [
-            {'variable': 'temperatura', 'valor_medio': 25.0, 'valor_alto': 30.0, 'valor_grave': 35.0},
-            {'variable': 'humedad', 'valor_medio': 60.0, 'valor_alto': 75.0, 'valor_grave': 85.0},
-            {'variable': 'amoniaco', 'valor_medio': 20.0, 'valor_alto': 30.0, 'valor_grave': 40.0},
-            {'variable': 'co2', 'valor_medio': 1000.0, 'valor_alto': 1500.0, 'valor_grave': 2000.0},
-            {'variable': 'co', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 30.0},
-        ]
+        default_umbrales = DEFAULT_UMBRALES
 
         for item in default_umbrales:
             db.session.add(Umbral(
@@ -3334,11 +3922,77 @@ def get_modulos():
                 'nave_id': m.nave_id if m else None,
                 'nave': nave,
                 'granja': granja,
-                'ultima_lectura': utc_iso(ultima)
+                'ultima_lectura': utc_iso(ultima),
+                'salud': {
+                    'estado': m.estado if m else None,
+                    'estado_desde': utc_iso(m.estado_desde) if m else None,
+                    'ultimo_latido': utc_iso(m.ultimo_latido) if m else None,
+                    'uptime_s': m.uptime_s if m else None,
+                    'rssi_dbm': m.rssi_dbm if m else None,
+                },
             })
         return jsonify(result)
     except Exception as e:
         return internal_error_response()
+
+MODULE_CODE_PATTERN = re.compile(r"M[1-9][0-9]{0,5}")
+
+
+@app.route('/api/modulos/<string:codigo>/salud', methods=['POST'])
+@limiter.limit(TELEMETRY_INGEST_RATE_LIMIT)
+def report_module_health(codigo):
+    """Salud de un nodo, reenviada por el suscriptor MQTT (llave de ingesta).
+
+    Cuerpo: {"status": "online"|"offline"} y/o
+            {"uptime_seconds": n, "rssi_dbm": n}  (heartbeat)
+    """
+    if not validate_ingest_key():
+        return jsonify({'error': 'No autorizado.'}), 401
+    if not MODULE_CODE_PATTERN.fullmatch(codigo or ''):
+        return jsonify({'error': 'Código de módulo inválido.'}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({'error': 'JSON inválido o vacío.'}), 400
+
+    status = data.get('status')
+    if status is not None and status not in ('online', 'offline'):
+        return jsonify({'error': 'status debe ser online u offline.'}), 400
+    uptime = data.get('uptime_seconds')
+    if uptime is not None and (isinstance(uptime, bool) or not isinstance(uptime, (int, float))
+                               or not math.isfinite(uptime) or not 0 <= uptime <= 10 * 365 * 86400):
+        return jsonify({'error': 'uptime_seconds inválido.'}), 400
+    rssi = data.get('rssi_dbm')
+    if rssi is not None and (isinstance(rssi, bool) or not isinstance(rssi, int) or not -127 <= rssi <= 0):
+        return jsonify({'error': 'rssi_dbm debe ser un entero entre -127 y 0.'}), 400
+    if status is None and uptime is None and rssi is None:
+        return jsonify({'error': 'Sin datos de salud.'}), 400
+
+    try:
+        now = datetime.utcnow()
+        modulo = Modulo.query.filter_by(codigo=codigo).first()
+        if modulo is None:
+            modulo = Modulo(codigo=codigo)
+            db.session.add(modulo)
+        if status is not None and status != modulo.estado:
+            modulo.estado = status
+            modulo.estado_desde = now
+        if uptime is not None or rssi is not None:
+            # Un heartbeat implica que el nodo está en línea.
+            modulo.ultimo_latido = now
+            if modulo.estado != 'online':
+                modulo.estado = 'online'
+                modulo.estado_desde = now
+        if uptime is not None:
+            modulo.uptime_s = int(uptime)
+        if rssi is not None:
+            modulo.rssi_dbm = rssi
+        db.session.commit()
+        return jsonify({'msg': 'ok'}), 200
+    except Exception:
+        db.session.rollback()
+        logger.exception('event=module_health_failed module=%s', safe_log_value(codigo, limit=20))
+        return internal_error_response()
+
 
 @app.route('/api/modulos/<string:codigo>', methods=['PUT'])
 @auth_required(roles=["admin", "operador"])
