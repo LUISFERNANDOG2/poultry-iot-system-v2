@@ -150,8 +150,8 @@ UMBRAL_LOWER_IS_WORSE = {'oxigeno'}
 DEFAULT_UMBRALES = [
     {'variable': 'temperatura', 'valor_medio': 25.0, 'valor_alto': 30.0, 'valor_grave': 35.0},
     {'variable': 'humedad', 'valor_medio': 60.0, 'valor_alto': 75.0, 'valor_grave': 85.0},
-    {'variable': 'amoniaco', 'valor_medio': 20.0, 'valor_alto': 30.0, 'valor_grave': 40.0},
-    {'variable': 'co2', 'valor_medio': 1000.0, 'valor_alto': 1500.0, 'valor_grave': 2000.0},
+    {'variable': 'amoniaco', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 25.0},
+    {'variable': 'co2', 'valor_medio': 2500.0, 'valor_alto': 3000.0, 'valor_grave': 4000.0},
     {'variable': 'co', 'valor_medio': 10.0, 'valor_alto': 20.0, 'valor_grave': 30.0},
     {'variable': 'oxigeno', 'valor_medio': 19.5, 'valor_alto': 19.0, 'valor_grave': 18.0},
 ]
