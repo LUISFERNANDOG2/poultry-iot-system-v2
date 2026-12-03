@@ -490,12 +490,21 @@
     // uso). 5 min antes se avisa con cuenta regresiva; al vencer se va al
     // login en lugar de fallar en la siguiente acción.
     (function sessionExpiryWarning() {
-      const expiresAt = serverUser && serverUser.session_expires_at;
-      if (!expiresAt) return;
+      const leftMs = serverUser && serverUser.session_expires_in_ms;
+      if (typeof leftMs !== 'number') return;
+      // Se cuenta desde que llegó la página con el tiempo restante que mide
+      // el servidor: no se compara el reloj del equipo con el del servidor.
+      const expiresAt = Date.now() + leftMs;
       const WARN_MS = 5 * 60 * 1000;
       let box = null, timer = null;
       function expire() {
         clearDashboardIdentity();
+        // Nunca en bucle: si el servidor aún aceptara la sesión y regresara
+        // al tablero, no se vuelve a redirigir en los siguientes 60 s.
+        const KEY = 'sessionExpiredRedirectAt';
+        const last = Number(sessionStorage.getItem(KEY) || 0);
+        if (Date.now() - last < 60000) return;
+        sessionStorage.setItem(KEY, String(Date.now()));
         window.location.replace('/login?reason=session-expired');
       }
       function tick() {
@@ -535,7 +544,8 @@
       }
       const untilWarn = expiresAt - WARN_MS - Date.now();
       if (untilWarn <= 0) show(); else setTimeout(show, untilWarn);
-      setTimeout(expire, Math.max(0, expiresAt - Date.now()) + 1000);
+      // Margen de 2 s para que el servidor ya la haya cerrado al llegar.
+      setTimeout(expire, Math.max(0, expiresAt - Date.now()) + 2000);
     })();
 
     // ---------- Campana: alertas activas ----------

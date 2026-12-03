@@ -151,5 +151,9 @@ database (a past migration passed with mocks and failed in production).
 - `/report` prints to PDF from the browser; its min/avg/max and time per
   threshold level come from `GET /api/report/summary`, computed in SQL over
   every reading (the history endpoint is down-sampled and only feeds charts).
-- The dashboard session has an absolute lifetime (no refresh on use); the
-  page warns 5 min before it ends.
+- The dashboard session has an absolute lifetime from `login_at` (no refresh
+  on use), enforced by the server in `enforce_absolute_session_lifetime()`:
+  Flask-Login re-saves the cookie, so the cookie expiry alone is not enough.
+  The page gets the time left (`session_expires_in_ms`, server clock), warns
+  5 min before and then goes to the login once; it never compares the
+  browser clock with the server's.

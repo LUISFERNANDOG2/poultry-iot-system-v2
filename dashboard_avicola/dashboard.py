@@ -315,12 +315,23 @@ def serialize_dashboard_user(user):
         ),
         'permissions': permissions_for_role(role),
         'session_expires_minutes': dashboard_session_expires_minutes,
-        'session_expires_at': (
-            (session["login_at"] + dashboard_session_expires_minutes * 60) * 1000
-            if has_request_context() and session.get("login_at")
+        # Tiempo que le queda a la sesión, medido con el reloj del servidor.
+        # El navegador cuenta desde que recibe la página, así que no depende
+        # de que su reloj coincida con el del servidor.
+        'session_expires_in_ms': (
+            max(0, int(session_seconds_left() * 1000))
+            if has_request_context() and session_seconds_left() is not None
             else None
         ),
     }
+
+
+def session_seconds_left():
+    """Segundos que le quedan a la sesión (límite absoluto desde el login)."""
+    login_at = session.get("login_at")
+    if isinstance(login_at, bool) or not isinstance(login_at, (int, float)):
+        return None
+    return login_at + dashboard_session_expires_minutes * 60 - time.time()
 
 
 def is_dashboard_api_request():
@@ -431,6 +442,31 @@ def not_found_page(_error):
         'error_404.html',
         user_data=serialize_dashboard_user(current_user),
     ), 404
+
+
+@app.before_request
+def enforce_absolute_session_lifetime():
+    """Cierra la sesión al cumplirse su duración, aunque se siga usando.
+
+    Flask-Login vuelve a guardar la cookie de sesión, así que su caducidad se
+    iba alargando mientras el navegador contaba la duración fija desde el
+    login. Al vencer, el navegador mandaba al login, el login veía la sesión
+    todavía válida y regresaba al tablero, en bucle, hasta que el límite de
+    peticiones del login respondía 429. Aquí el servidor aplica el mismo
+    límite que el navegador.
+    """
+    if not current_user.is_authenticated:
+        return None
+    left = session_seconds_left()
+    if left is not None and left > 0:
+        return None
+    logout_user()
+    session.clear()
+    if request.endpoint in ("login", "logout", "static", "health"):
+        return None
+    if is_dashboard_api_request():
+        return jsonify({'error': 'La sesión expiró.'}), 401
+    return redirect('/login?reason=session-expired')
 
 
 @app.before_request
